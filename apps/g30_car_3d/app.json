@@ -2,7 +2,8 @@
   "id": "g30_car_3d",
   "title": "My G30",
   "description": "The car in 3D with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts. Prototype, not tried on a car.",
-  "version": "0.1.2",
+  "version": "0.1.3",
+  "maxDiskUsage": 104857600,
   "vendor": "custom",
   "loggingId": "OAB9",
   "mguHmi": [
@@ -23,6 +24,7 @@
     },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusLightStatus": "rs",
+      "statusVehiclePartType": "rs",
       "statusCarSpeed2": "rs"
     },
     "de.bmw.infrastructure.VehicleCondition": {
@@ -35,7 +37,9 @@
       "positionWindowRegulatorDRD": "s",
       "positionWindowRegulatorPSD": "s",
       "positionWindowRegulatorDRDR": "s",
-      "positionWindowRegulatorPSDR": "s"
+      "positionWindowRegulatorPSDR": "s",
+      "displayConditionHybrid": "s",
+      "dataRangeDisplay": "s"
     },
     "de.bmw.infotainment.vehicle.A4A": {
       "_optional": "the windows (or from LSCDataSink)",
@@ -60,6 +64,7 @@
       "statusBattery2": "rs"
     },
     "de.bmw.infrastructure.VehicleInformation": {
+      "VehicleType": "s",
       "_optional": "the gear",
       "statusGearboxDrive": "s",
       "DataPowerTrain2": "s"
@@ -111,6 +116,7 @@
     }
   ],
   "config": {
+    "driverRight": true,
     "comment": "chargeFactor: statusChargeOfBatteryHybrid x this = charge in %; null = its scale is not known yet, so it is not shown.",
     "fields": {
       "bonnet": "statusContactBonnet",
@@ -124,6 +130,26 @@
       "label": "Driving animation",
       "type": "bool",
       "default": true
+    },
+    {
+      "key": "processor",
+      "label": "Processor use",
+      "type": "choice",
+      "default": "medium",
+      "options": [
+        [
+          "low",
+          "Low"
+        ],
+        [
+          "medium",
+          "Medium"
+        ],
+        [
+          "high",
+          "High"
+        ]
+      ]
     },
     {
       "key": "look",
@@ -149,8 +175,13 @@
       "key": "wheel",
       "label": "Steering wheel",
       "type": "choice",
-      "default": "left",
+      "default": "auto",
+      "reset": 1,
       "options": [
+        [
+          "auto",
+          "As the car"
+        ],
         [
           "left",
           "Left"

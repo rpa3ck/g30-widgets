@@ -27,6 +27,8 @@ function studio(d, r, day, o) {
 const TAIL = '271Mtl';      // the rear lamps' material in the model
 const TWO = [[-0.25, -0.25], [0.25, 0.25]], JIT = [[-0.25, -0.375], [0.375, 0.125], [0.125, -0.125], [-0.375, 0.375], [-0.125, 0.25], [0.25, 0.4375], [0.4375, -0.4375], [-0.4375, 0.0625]];   // where in a pixel each pass looks
 
+const PITCH = [3, 12, 22, 34, 56, 81], YAWS = 48, BANDS = 4;     // view.pics's steps; a still picture's bands
+
 class Car3D {
     constructor(dir) {
         const b = fs.readFileSync(path.join(dir, 'car.pics')), n = b.readUInt32LE(0), car = JSON.parse(b.toString('utf8', 4, 4 + n)), d = zlib.inflateSync(b.slice(4 + n));
@@ -48,7 +50,7 @@ class Car3D {
         const film = new Uint8Array(mem, x.p_film(), 4096); for (let i = 0; i < 4096; i++) { const q = Math.pow(i / 2047, 2) * 1.15; film[i] = Math.round(255 * Math.pow(clamp((q * (2.51 * q + 0.03)) / (q * (2.43 * q + 0.59) + 0.14), 0, 1), 1 / 2.2)); }
         this.M = new Float32Array(mem, x.p_mats(), this.parts.length * 12); this.CUT = new Float32Array(mem, x.p_cut(), this.parts.length * 3); this.dirty = new Uint8Array(mem, x.p_dirty(), this.parts.length);
         this.CAM = new Float32Array(mem, x.p_cam(), 16); this.EYE = new Float32Array(mem, x.p_eye(), 3); this.RAY = new Float32Array(mem, x.p_ray(), 9); this.out = new Uint8Array(mem, x.p_out(), x.limits(5) * 4);
-        this.at = {}; this.keys = {}; this.maxPx = x.limits(5); x.setup(car.draws.length); this.pose({}, 0); this.look({ day: 1 }); this.lamps({}); this.view(122, 17, 9.6, 0);
+        this.at = {}; this.keys = {}; this.maxPx = x.limits(5); this.views(dir); x.setup(car.draws.length); this.pose({}, 0); this.look({ day: 1 }); this.lamps({}); this.view(122, 17, 9.6, 0);
     }
     look(o) {
         if (o.day === this.dayNow) return; this.dayNow = o.day;
@@ -73,7 +75,7 @@ class Car3D {
         this.car.draws.forEach((q, k) => { const g = q.m.kind === 'lamp_l' ? o.l : q.m.kind === 'lamp_r' ? o.r : q.m.name === TAIL && (o.tail || o.brake) ? (o.brake ? [1.5, 0.03, 0.02] : [0.35, 0.01, 0.01]) : null; this.DF.set(g || [0, 0, 0], k * 18 + 14); });
     }
     view(yaw, pitch, dist, shift) {
-        const ya = yaw * Math.PI / 180, pa = pitch * Math.PI / 180, T = [0, 0, 0.55], f = [-Math.cos(ya) * Math.cos(pa), -Math.sin(ya) * Math.cos(pa), -Math.sin(pa)], eye = T.map((v, i) => v - f[i] * dist), right = [-Math.sin(ya), Math.cos(ya), 0], up = [right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]];
+        this.yaw = yaw; this.pitch = pitch; this.dist = dist; const ya = yaw * Math.PI / 180, pa = pitch * Math.PI / 180, T = [0, 0, 0.55], f = [-Math.cos(ya) * Math.cos(pa), -Math.sin(ya) * Math.cos(pa), -Math.sin(pa)], eye = T.map((v, i) => v - f[i] * dist), right = [-Math.sin(ya), Math.cos(ya), 0], up = [right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]];
         const F = 1 / Math.tan(14 * Math.PI / 180) * SCREEN.h / 2, cx = SCREEN.w / 2 * (1 + (shift || 0)), cy = SCREEN.h / 2; this.eye = eye; this.fwd = f; this.right = right; this.up = up; this.F = F; this.cx = cx; this.cy = cy;
     }
     /** a point in the world -> the screen's pixels */
@@ -102,6 +104,23 @@ class Car3D {
         if (samples < 2) { x.render_pick(s.slot, s.w, s.h, 0, 0); x.smooth(s.w, s.h); } else { x.acc_start(n); for (let i = 0; i < samples; i++) { const J = samples === 2 ? TWO[i] : JIT[i % 8]; x.render_pick(s.slot, s.w, s.h, J[0], J[1]); x.acc_add(n); } x.acc_out(n, samples); }
         return this.out.subarray(0, n * 4);
     }
+    /** view.pics: for each direction to look from (yaw by 360 / YAWS degrees, pitch by PITCH) which solid triangles can be seen with all closed */
+    views(dir) {
+        try { const b = zlib.inflateSync(fs.readFileSync(path.join(dir, 'view.pics'))), n = Math.ceil(this.car.indices / 24); if (b.length !== n * YAWS * (PITCH.length - 1)) throw new Error('size'); this.sets = b; this.setBytes = n; } catch (e) { this.sets = null; }
+    }
+    /** tells car.wasm which triangles are worth trying from here: only when that changed */
+    list() {
+        const open = !this.shut || !this.sets || this.dist < 10 || this.dist > 14, j = PITCH.findIndex((p, i) => i && this.pitch <= p) - 1, key = open || j < 0 || this.pitch < PITCH[0] ? 'all' + this.shut : Math.floor((((this.yaw % 360) + 360) % 360) / 360 * YAWS) % YAWS + YAWS * j; if (key === this.listed) return;
+        this.listed = key; const L = new Uint32Array(this.x.memory.buffer, this.x.p_list(), this.car.indices / 3), s = this.sets, o = typeof key === 'number' ? key * this.setBytes : -1; let n = 0;
+        this.car.draws.forEach((q) => { if (q.clear) return; const e = q.i + (this.shut && q.shut !== undefined ? q.shut : q.n); for (let i = q.i; i < e; i += 3) { const t = i / 3; if (o < 0 || s[o + (t >> 3)] >> (t & 7) & 1) L[n++] = i; } });
+        this.x.list(n); this.tried = n;
+    }
+    /** a picture for a moment (the view or a door moves): nearly the same look, several times quicker than render() */
+    quick(box, w, h, samples) {
+        w |= 0; h |= 0; if (!(w > 0 && h > 0 && w * h <= this.maxPx)) throw new Error('picture size'); this.aim(box, w, h); this.sortGlass(); this.list(); const n = w * h, x = this.x;
+        if (!(samples > 1)) { x.render_quick(w, h, 0, 0); x.smooth(w, h); } else { x.acc_start(n); for (let i = 0; i < samples; i++) { const J = samples === 2 ? TWO[i] : JIT[i % 8]; x.render_quick(w, h, J[0], J[1]); x.acc_add(n); } x.acc_out(n, samples); }
+        return this.out.subarray(0, n * 4);
+    }
     /** was it in the picture just made? (something in front may hide all of it) */
     seen(spot) { return spot.lamp || spot.draws.some((d) => this.x.seen(spot.w * spot.h, d)); }
     camera(box, sx, sy) {
@@ -117,8 +136,11 @@ class Car3D {
         const e = this.eye, f = this.fwd, order = []; this.car.draws.forEach((q, k) => { if (!q.clear) return; const c = apply(this.at[q.part], q.c); order.push([dot([c[0] - e[0], c[1] - e[1], c[2] - e[2]], f), k]); }); order.sort((a, b) => b[0] - a[0]);
         for (let k = 0; k < this.car.draws.length; k++) this.D[k * 18 + 7] = k < order.length ? order[k][1] : -1;
     }
-    /** still pictures, one pass at a time: pass(box, w, h, 0), pass(.., 1) ...; mean(w, h, passes) -> the picture so far */
-    pass(box, w, h, i) { if (i === 0) this.x.acc_start(w * h); this.render(box, w, h, 1, i); this.x.acc_add(w * h); }
+    /** still pictures, a band at a time so that no step takes long: band(box, step) for step 0 .. BANDS * passes - 1; then mean(w, h, passes) */
+    band(box, step) {
+        const k = step % BANDS, pass = (step - k) / BANDS, H = Math.ceil(box.h / BANDS), y = k * H, h = Math.min(H, box.h - y), x = this.x; if (step === 0) x.acc_start(box.w * box.h); if (h <= 0) return;
+        const part = { x: box.x, y: box.y + y, w: box.w, h }; this.aim(part, box.w, h); this.sortGlass(); this.list(); x.big(0); x.render_quick(box.w, h, JIT[pass % 8][0], JIT[pass % 8][1]); x.big(200); x.acc_add_at(y * box.w, box.w * h);
+    }
     mean(w, h, k) { this.x.acc_out(w * h, k); return this.out.subarray(0, w * h * 4); }
     /** box: the part of the screen to draw; w x h: the picture's size for it; samples: 1 while moving, more when still */
     render(box, w, h, samples, pass) {
@@ -129,4 +151,4 @@ class Car3D {
         return this.out.subarray(0, n * 4);
     }
 }
-module.exports = { Car3D, SCREEN };
+module.exports = { Car3D, SCREEN, PITCH, YAWS, BANDS };
