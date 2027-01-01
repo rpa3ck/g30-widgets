@@ -1,8 +1,8 @@
 {
   "id": "g30_car_3d",
   "title": "My G30",
-  "description": "The car in 3D with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts. Prototype, not tried on a car.",
-  "version": "0.1.6",
+  "description": "The car with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts.",
+  "version": "0.2.0",
   "maxDiskUsage": 104857600,
   "vendor": "custom",
   "loggingId": "OAB9",
@@ -20,7 +20,8 @@
     "de.bmw.body.Light": {
       "_optional": "the indicators and brake lights",
       "StatusFunctionsIndicators": "s",
-      "LampExterior": "s"
+      "LampExterior": "s",
+      "LampExterior2": "s"
     },
     "de.bmw.infotainment.vehicle.Vehicle2": {
       "statusLightStatus": "rs",
@@ -96,6 +97,22 @@
     "de.bmw.infotainment.vehicle.Vehicle": {
       "_optional": "day and night colours",
       "statusDayNightChangeOver": "rs"
+    },
+    "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
+      "_optional": "the speed on the dial (or the measured one)",
+      "statusDisplaySpeed": "s"
+    },
+    "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
+      "_optional": "the speed limit",
+      "displaySpeedLimitAndNoPassingRestriction": "s"
+    },
+    "de.bmw.sensors.objects.RecogFrontCameraLightDetection": {
+      "_optional": "the lights the front camera sees, only on Debug",
+      "_broadcasts": [
+        "controlHighBeamAssistant",
+        "mainBeamAssistantDataObject1",
+        "mainBeamAssistantDataObject2"
+      ]
     }
   },
   "screens": [

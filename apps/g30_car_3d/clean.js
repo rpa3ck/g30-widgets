@@ -15,6 +15,9 @@
         const s = obj(rawState), p = obj(rawParts), n = (k, lo, hi) => num(get(s, k), lo, hi), v = {};
         const gear = get(s, 'gear'); v.gear = ['P', 'R', 'N', 'D'].indexOf(gear) >= 0 ? gear : null;
         v.speed = n('speed', 0, 200); v.rpm = n('rpm', 0, 9000); v.oil = n('oil', -48, 200); v.power = n('power', -100, 100);
+        // the dial's speed (km/h) if it agrees with the measured one (which a dial shows a little too high), else the measured one
+        const dial = n('dial', 0, 330), real = v.speed === null ? null : v.speed * 1.609344; v.kmh = dial !== null && (real === null || Math.abs(dial - real) <= 8 + real * 0.12) ? Math.round(dial) : real === null ? null : Math.round(real);
+        const lim = obj(get(s, 'limit')), ln = num(get(lim, 'n'), 5, 150); v.limit = ln === null || ln % 5 ? null : { n: ln, mph: get(lim, 'mph') === true, sure: get(lim, 'sure') === true };
         v.charge = n('charge', 0, 100); v.erange = n('erange', 0, 200); v.range = n('range', 0, 1200);
         v.outside = n('outside', -50, 70); v.cabin = n('cabin', -50, 90); v.fuel = n('fuel', 0, 120); v.v12 = n('v12', 0, 100);
         v.locked = yes(get(s, 'locked')); v.charging = get(s, 'charging') === true; v.night = get(s, 'night') === true;

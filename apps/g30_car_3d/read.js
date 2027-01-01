@@ -21,7 +21,8 @@ function read(ctx, changed) {
     let side = null; const steering = (v) => { const x = v && v.typeSteering; if (x === 1 || x === 'LINKSLENKER') side = 'left'; else if (x === 2 || x === 'RECHTSLENKER') side = 'right'; };
     const right = () => { const w = ctx.settings.get('wheel'); return (w === 'left' || w === 'right' ? w : side || (cfg.driverRight ? 'right' : 'left')) === 'right'; };
     // secret: what came is never shown, only what secret(value) says about it; pollMs: also asked for that often, for what a car may not send by itself
-    const listen = (iface, fields, secret, instance, pollMs) => {
+    // quiet: only for Debug, and often; the screen need not hear of it
+    const listen = (iface, fields, secret, instance, pollMs, quiet) => {
         const h = {};
         Object.keys(fields).forEach((f) => {
             raw[f] = {};
@@ -29,7 +30,7 @@ function read(ctx, changed) {
                 const r = raw[f]; r.t = Date.now();
                 try { r.s = secret ? (typeof secret === 'function' ? secret(v) : 'received, not shown') : JSON.stringify(v, (k, x) => (/^(crc|aliv)/i.test(k) ? undefined : x)) || '--'; } catch (e) { r.s = 'not readable'; }
                 try { fields[f](v); } catch (e) { r.s = 'not readable'; log.warn(f + ' not readable'); }
-                changed();
+                if (!quiet) changed();
             };
         });
         const bad = (e) => log.warn(iface.split('.').pop() + ': ' + e);
@@ -41,6 +42,13 @@ function read(ctx, changed) {
     listen('de.bmw.body.Light', { StatusFunctionsIndicators: (v) => { lamps.turn = S.turn(v); },
         LampExterior: (v) => { const b = v && v.controlFunctionBrakeLight; lamps.brake = b === 2 || b === 'ON_BL' ? true : b === 1 || b === 'OFF_BL' ? false : null; } });
     listen(V2, { statusVehiclePartType: steering, statusLightStatus: (v) => { lamps.high = S.high(v); lamps.head = S.head(v); }, statusCarSpeed2: (v) => { const k = lin(n(v, 'speedVehicleCentreOfGravity'), 0.015625, 0, 65535); s.speed = k === null ? null : k / 1.609344; } });
+    // the speed and the speed limit as the cluster has them; on Debug in short, for their messages are long
+    const DA = 'de.bmw.dass.driverassistanceapplications.', proof = {}, limits = new Set(); let top = 0; listen(DA + 'StatusDisplayXADAndSpeed', { statusDisplaySpeed: (v) => { s.dial = S.dial(v); } }, (v) => { if (!v) return '--'; if (v.displayedValueSpeed > top) top = v.displayedValueSpeed; return 'speed ' + Math.round(v.displayedValueSpeed * 10) / 10 + ', unit ' + v.unitSpeed + ', highest ' + Math.round(top); });
+    listen(DA + 'TrafficSignDisplayControl', { displaySpeedLimitAndNoPassingRestriction: (v) => { s.limit = S.limit(v, proof); } }, (v) => (v ? 'limit ' + v.displaySpeedLimit + ', unit ' + v.displaySpeedLimitUnit + ', invalid ' + v.invalidFlag + ', style ' + v.displaySymbolStyle + '; seen ' + S.few(limits, v.displaySpeedLimit) : '--'));
+    // the headlights, only looked at on Debug so far: which light they make, and the lights of others the camera sees (the high beam leaves those out)
+    const none = () => {}, CAM = 'de.bmw.sensors.objects.RecogFrontCameraLightDetection', obj = (i) => S.rangeSeen({ x: ['XPositionObject' + i, 255], y: ['YPositionObject' + i, 255], wide: ['WidthObject' + i, 255], far: ['DistanceObject' + i, 127], kind: ['ClassObject' + i, 15] });
+    listen('de.bmw.body.Light', { LampExterior2: none }, S.lightSeen(), '1', 0, true); listen(CAM, { controlHighBeamAssistant: none }, S.rangeSeen({ beam: ['controlHighBeam', 3], cars: ['numberVehicles', 15], why: ['reasonSwitchOffHighBeam', 65535] }), '1', 0, true);
+    [1, 2].forEach((i) => listen(CAM, { ['mainBeamAssistantDataObject' + i]: none }, obj(i), '1', 0, true));
     listen(CDS, { statusEngineSpeed2: (v) => { s.rpm = lin(n(v, 'actualValueRPMEngineCrankshaft'), 0.25, 0, 65535); }, statusEngineTemperature: (v) => { s.oil = lin(n(v, 'temperatureEngineOilDrive'), 1, -48, 255); }, statusBattery2: (v) => { s.v12 = n(v, 'conditionBatteryChargingCondition'); } });
     listen('de.bmw.infrastructure.VehicleInformation', { statusGearboxDrive: (v) => { gearA = (v && STAGE[v.statusActualStageDrive]) ? { gear: STAGE[v.statusActualStageDrive], step: step(v.statusActualGearDrive) } : null; gears(); }, DataPowerTrain2: (v) => { gearB = v ? picked(v.statusGearSelectionDrive) : null; gears(); }, VehicleType: steering });
     listen('de.bmw.powertrain.Powertrain', { dataDisplayGearboxSecure: (v) => { const p = v && v.dummy2; s.mode = p === 1 || p === 'S_MINUS_PROGRAMM' ? 'S' : p === 2 || p === 'M_MINUS_PROGRAMM' ? 'M' : 'D'; } });

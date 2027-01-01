@@ -53,6 +53,25 @@ function turn(v) {
 const lamp = (x) => (x === 'EIN' || x === 1 ? true : x === 'AUS' || x === 0 ? false : null);
 const high = (v) => lamp(v && v.statusMainBeam_headlightFlasher), head = (v) => lamp(v && v.statusDippedBeam);
 
+/** TrafficSignDisplayControl.displaySpeedLimitAndNoPassingRestriction, what the cluster shows -> { n, mph, sure } or null: no limit, or not certain what
+ * is meant. The list of signals does not say how the number is scaled. As it is, it is a limit such as 50; in steps of 5 it would be 10, and only
+ * 20 and 25 could be either: those count only once a number has come that proves it (30 or more). proof: kept by the caller */
+function limit(v, proof) {
+    const o = v && typeof v === 'object' ? v : {}, n = o.displaySpeedLimit, u = o.displaySpeedLimitUnit, mph = u === 1 || u === 'MPH'; if (!mph && u !== 0 && u !== 'KM_H') return null;
+    if (o.invalidFlag !== 0 && o.invalidFlag !== false || typeof n !== 'number' || !isFinite(n) || n % 5 || n < 20 || n > 130) return null; if (n >= 30) proof.ok = true; if (!proof.ok) return null;
+    const st = o.displaySymbolStyle; return { n, mph, sure: !(typeof st === 'number' ? st % 2 === 1 : /UNSURE/.test(String(st))) };
+}
+/** StatusDisplayXADAndSpeed.statusDisplaySpeed: the speed on the cluster's dial -> km/h or null */
+function dial(v) { const x = v && v.displayedValueSpeed, u = v && v.unitSpeed; return typeof x !== 'number' || !isFinite(x) || x < 0 || x > 330 ? null : u === 0 || u === 'UNIT_KMH' ? x : u === 1 || u === 'UNIT_MPH' ? x * 1.609344 : null; }
+
+/** For Debug: what came by during a drive, in short, as the page can only be looked at after it. Each returns a function(value) -> text */
+const LIGHT = ['', 'SCHLECHTWETTER_C1', 'SCHLECHTWETTER_C2', 'STADT_V', 'SAE', 'H_10_LANDSTRASSE_C', 'H_8_AUTOBAHN_E3', 'H_6_AUTOBAHN_E2', 'H_5_AUTOBAHN_E1', 'H_4_AUTOBAHN_E', 'H_10_VARIANTE_1', 'H_10_VARIANTE_2', 'FAILSAFE_LICHTVERTEILUNG', 'STANDBY_BLENDFREIES_FERNLICHT', 'BLENDFREIES_FERNLICHT', 'VOLLES_FERNLICHT_LICHTHUPE', 'FERNLICHT_MODUS_2', 'FERNLICHT_MODUS_3', 'BLENDFREIES_FERNLICHT_DIMMUNG_1', 'BLENDFREIES_FERNLICHT_DIMMUNG_2', 'FERNLICHT_DIMMUNG_1', 'FERNLICHT_DIMMUNG_2', 'MATRIX_FERNLICHT', 'LICHTVERTEILUNG_23', 'LICHTVERTEILUNG_24'];
+const few = (set, x) => { if (x !== undefined && x !== null && set.size < 24) set.add(x); return Array.from(set).sort((a, b) => a - b).join(' '); };
+/** Light.LampExterior2: the light distribution of each headlight (14 glare-free high beam, 22 matrix high beam, 3 town, 5 country, 6 to 9 motorway) */
+function lightSeen() { const seen = new Set(), no = (x) => { const i = LIGHT.indexOf(x); return i > 0 ? i : x; }; return (v) => { const o = v || {}, l = no(o.controlLightDistributionLowBeamLeftHand), r = no(o.controlLightDistributionLowBeamRightHand); few(seen, r); return 'now ' + l + ' / ' + r + ', main beam ' + o.controlFunctionMainBeam + '; seen ' + few(seen, l); }; }
+/** numbers of these fields: how often they came and from where to where; none: what means nothing there */
+function rangeSeen(fields) { const R = {}; let n = 0; return (v) => { const o = v || {}; n++; return n + ' x; ' + Object.keys(fields).map((k) => { const q = fields[k], x = o[q[0]]; if (typeof x === 'number' && isFinite(x) && x !== q[1]) { const r = R[k] || (R[k] = [x, x]); r[0] = Math.min(r[0], x); r[1] = Math.max(r[1], x); } return k + ' ' + (R[k] ? R[k][0] + '-' + R[k][1] : '--'); }).join(', '); }; }
+
 /** Guidance.currentRoad: its texts in a row ("A 8", "Main Street"); icons and anything odd are left out. '' = no name. */
 function road(v) {
     const e = v && typeof v === 'object' ? v.elements : null, a = Array.isArray(e) ? e : [];
@@ -93,4 +112,4 @@ function summary(s) {
     return { text: 'Waiting for the car', tone: 'dim', sub };
 }
 
-module.exports = { road, address, place, panels, windowOpen, windowKey, WINDOWS: Object.keys(WINDOW), turn, high, head, open, layers, summary, NAMES, PARTS, DOORS };
+module.exports = { lightSeen, rangeSeen, few, limit, dial, road, address, place, panels, windowOpen, windowKey, WINDOWS: Object.keys(WINDOW), turn, high, head, open, layers, summary, NAMES, PARTS, DOORS };
