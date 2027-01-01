@@ -95,7 +95,7 @@ mgu.run({
         const SNAP = { yaw: 0.15, pitch: 0.1, dist: 0.01, shift: 0.0006 };      // closer than this is there: nobody sees the rest, and a sharp picture can come
         /** moves everything on by dt seconds: the view flies to where it should be, doors and windows swing. true when something moved */
         function advance(dt) {
-            let c = false, r = false; const byHand = !!drag || mono() - hand < 600, table = !!shots && onTable(cam) && onTable(goal) && closed(), rate = byHand ? 16 : table ? 5 : 3.6, away = Object.keys(SNAP).some((k) => cam[k] !== goal[k]);
+            let c = false, r = false; const byHand = !!drag || mono() - hand < 600, table = !!shots && onTable(cam) && onTable(goal) && closed(), rate = drag ? 30 : byHand ? 16 : table ? 5 : 3.6, away = Object.keys(SNAP).some((k) => cam[k] !== goal[k]);
             // one after the other: closed, the view goes first and then things open; to a closed car's view only once all is closed
             const first = !byHand && away && closed(), last = !byHand && away && !closed() && !opened().length;
             preparing = false; if (first) { if (onTable(cam) && onTable(goal) && ++advance.n % 2) ready_(goal); } else if (!(away && !last) && !ready_(cam)) preparing = true; else Object.keys(now_).forEach((k) => { const to = v.parts[k] || 0; if (now_[k] !== to) { now_[k] = now_[k] < to ? Math.min(to, now_[k] + dt / 0.9) : Math.max(to, now_[k] - dt / 0.7); c = true; } });
@@ -137,8 +137,9 @@ mgu.run({
         function develop(S, t) {
             S.parts = Object.assign({}, now_); S.step = 0; S.over = []; S.mine = []; S.made = {}; S.spun = false; S.wheel = wheel;
             if (S.shot) {
-                let h = shots.get(S.look, S.shot);
-                if (S.kind === 'turn') { const dir = goal.yaw > cam.yaw ? 1 : -1; for (let d = 1; d <= 6; d++) shots.get(S.look, ['turn', (S.i + d * dir + TURN) % TURN], true);
+                if (S.kind === 'turn' && drag) shots.forget();      // (what the finger has already passed is not worth reading)
+                let h = (S.kind === 'turn' && drag && shots.now(S.look, S.i)) || shots.get(S.look, S.shot);
+                if (S.kind === 'turn') { const dir = goal.yaw > cam.yaw ? 1 : -1; for (let d = 1; d <= (drag ? 2 : 6); d++) shots.get(S.look, ['turn', (S.i + d * dir + TURN) % TURN], true);
                     for (let d = 1; !h && d <= 6; d++) [d, -d].forEach((o) => { const i = (S.i + o + TURN) % TURN, q = !h && shots.have.get(S.look + '/turn/' + i); if (q && q.p) { h = q; S.cam.yaw += o * STEP; S.near = true; S.key += 'near'; } }); }      // the nearest one that is here, for now
                 if (!h) { if (!missing) missing = t; if (t - missing > 2500) { log.warn('pictures are not readable: drawing the car here'); shots = null; missing = 0; } return false; }
                 missing = 0; S.pic = { p: h.p, box: h.box }; return true;
@@ -184,7 +185,7 @@ mgu.run({
         }
         /** the right scene, its small pictures and, when nothing else goes on, a sharper picture. true: draw the screen */
         function picture(t) {
-            if (broken) return false; let fresh = false; const W = wanted();
+            if (broken) return false; let fresh = false; const W = wanted(); if (shots && !v.driving) shots.packs(W.look);
             if (!cur || W.key !== cur.key) {
                 if (develop(W, t) && !(cur && cur.key === W.key)) {
                     const same = cur && !shifting && (cur.kind === 'live' || cur.kind === 'turn' || cur.look !== W.look); gone(old, W.base); old = same ? cur : null; if (same) fadeAt = t; else if (W.base !== cur) { if (cur && W.base && cur.base === W.base) cur.base = null; gone(cur); }      // at rest the sharp picture comes over the quick one
@@ -329,7 +330,7 @@ mgu.run({
         let last = mono(), minute = -1, lastDebug = 0, lastRead = -1e9;
         ctx.loop('MAIN', 30, () => {
             const t = mono(); if (t < load.next - 4) return load.next - t; if (input.asleep()) { last = t; load.at = 0; return 250; }
-            const done = guard('frame', frame), took = mono() - t, U = use(), wait = Math.max(U.frame - 1, took / (shifting && cur && cur.kind === 'live' ? U.move : U.share)); if (load.use !== U) { load.use = U; load.at = 0; cost = 0; level = Math.max(level, U.best); changed = true; } load.next = t + wait; if (shifting || spin) load.took = load.took * 0.9 + took * 0.1; measure(t, shifting ? 'turning' : spin ? 'driving' : 'still');
+            const done = guard('frame', frame), took = mono() - t, U = use(), wait = Math.max((drag && drag.moved && U !== USE.low && cur && cur.kind === 'turn' ? 16 : U.frame) - 1, took / (shifting && cur && cur.kind === 'live' ? U.move : U.share)); if (load.use !== U) { load.use = U; load.at = 0; cost = 0; level = Math.max(level, U.best); changed = true; } load.next = t + wait; if (shifting || spin) load.took = load.took * 0.9 + took * 0.1; measure(t, shifting ? 'turning' : spin ? 'driving' : 'still');
             return Promise.resolve(done).then(() => (moving || preparing || spin || old || arrived || settling() ? Math.max(0, load.next - mono()) : 50));
         });
         /** frames a second and how much of one processor core the app really takes, for each level and what it was doing; for Debug */
