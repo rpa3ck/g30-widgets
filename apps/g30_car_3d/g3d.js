@@ -104,20 +104,32 @@ class Car3D {
         if (samples < 2) { x.render_pick(s.slot, s.w, s.h, 0, 0); x.smooth(s.w, s.h); } else { x.acc_start(n); for (let i = 0; i < samples; i++) { const J = samples === 2 ? TWO[i] : JIT[i % 8]; x.render_pick(s.slot, s.w, s.h, J[0], J[1]); x.acc_add(n); } x.acc_out(n, samples); }
         return this.out.subarray(0, n * 4);
     }
-    /** view.pics: for each direction to look from (yaw by 360 / YAWS degrees, pitch by PITCH) which solid triangles can be seen with all closed */
+    /** view.pics: for each direction to look from (yaw by 360 / YAWS degrees, pitch by PITCH) which solid triangles can be seen with all closed; then the same with anything open */
     views(dir) {
-        try { const b = zlib.inflateSync(fs.readFileSync(path.join(dir, 'view.pics'))), n = Math.ceil(this.car.indices / 24); if (b.length !== n * YAWS * (PITCH.length - 1)) throw new Error('size'); this.sets = b; this.setBytes = n; } catch (e) { this.sets = null; }
+        try { const b = zlib.inflateSync(fs.readFileSync(path.join(dir, 'view.pics'))), n = Math.ceil(this.car.indices / 24); if (b.length !== 2 * n * YAWS * (PITCH.length - 1)) throw new Error('size'); this.sets = b; this.setBytes = n; } catch (e) { this.sets = null; }
     }
     /** tells car.wasm which triangles are worth trying from here: only when that changed */
     list() {
-        const open = !this.shut || !this.sets || this.dist < 10 || this.dist > 14, j = PITCH.findIndex((p, i) => i && this.pitch <= p) - 1, key = open || j < 0 || this.pitch < PITCH[0] ? 'all' + this.shut : Math.floor((((this.yaw % 360) + 360) % 360) / 360 * YAWS) % YAWS + YAWS * j; if (key === this.listed) return;
+        const open = !this.sets || this.dist < 10 || this.dist > 14, j = PITCH.findIndex((p, i) => i && this.pitch <= p) - 1, key = open || j < 0 || this.pitch < PITCH[0] ? 'all' + this.shut : Math.floor((((this.yaw % 360) + 360) % 360) / 360 * YAWS) % YAWS + YAWS * j + (this.shut ? 0 : YAWS * (PITCH.length - 1)); if (key === this.listed) return;
         this.listed = key; const L = new Uint32Array(this.x.memory.buffer, this.x.p_list(), this.car.indices / 3), s = this.sets, o = typeof key === 'number' ? key * this.setBytes : -1; let n = 0;
         this.car.draws.forEach((q) => { if (q.clear) return; const e = q.i + (this.shut && q.shut !== undefined ? q.shut : q.n); for (let i = q.i; i < e; i += 3) { const t = i / 3; if (o < 0 || s[o + (t >> 3)] >> (t & 7) & 1) L[n++] = i; } });
         this.x.list(n); this.tried = n;
     }
+    /** the place on the screen that doors and windows pass through; steps: poses on their way, keys: which move (fl .. boot, wfl ..) */
+    sweep(steps, keys, area) {
+        const b = new Float32Array(this.x.memory.buffer, this.x.p_box(), 4), o = [1e9, 1e9, -1e9, -1e9], is = this.movers(keys);
+        steps.forEach((s) => { this.pose(s, 0); this.camera({ x: 0, y: 0 }, 1, 1); this.car.draws.forEach((q, k) => { if (!is(q.part)) return; this.x.bounds(k); if (!(b[2] > b[0])) return; o[0] = Math.min(o[0], b[0]); o[1] = Math.min(o[1], b[1]); o[2] = Math.max(o[2], b[2]); o[3] = Math.max(o[3], b[3]); }); });
+        const x = Math.max(area.x, Math.floor((o[0] - 8) / 4) * 4), y = Math.max(area.y, Math.floor((o[1] - 8) / 4) * 4), w = Math.min(1024, area.x + area.w - x, Math.ceil((o[2] + 8 - x) / 4) * 4), h = Math.min(704, area.y + area.h - y, Math.ceil((o[3] + 8 - y) / 4) * 4); return w > 0 && h > 0 ? { x, y, w, h } : null;
+    }
+    movers(keys) { return (p) => keys.some((k) => (k[0] === 'w' ? p === k.slice(1) + '_win' : p.split('_')[0] === k)); }
+    /** quick() for a small place, where only the parts of keys move: id names the swing, so what is near is looked up once */
+    swing(box, w, h, samples, keys, id) {
+        if (this.listed !== id) { this.listed = ''; this.list(); const S = new Uint8Array(this.x.memory.buffer, this.x.p_spin(), this.parts.length), is = this.movers(keys); this.parts.forEach((p, i) => { S[i] = is(p) ? 1 : 0; }); this.aim(box, w, h); const n = this.x.narrow(w, h); this.x.list(n); this.tried = n; this.listed = id; }
+        return this.quick(box, w, h, samples, true);
+    }
     /** a picture for a moment (the view or a door moves): nearly the same look, several times quicker than render() */
-    quick(box, w, h, samples) {
-        w |= 0; h |= 0; if (!(w > 0 && h > 0 && w * h <= this.maxPx)) throw new Error('picture size'); this.aim(box, w, h); this.sortGlass(); this.list(); const n = w * h, x = this.x;
+    quick(box, w, h, samples, listed) {
+        w |= 0; h |= 0; if (!(w > 0 && h > 0 && w * h <= this.maxPx)) throw new Error('picture size'); this.aim(box, w, h); this.sortGlass(); if (!listed) this.list(); const n = w * h, x = this.x;
         if (!(samples > 1)) { x.render_quick(w, h, 0, 0); x.smooth(w, h); } else { x.acc_start(n); for (let i = 0; i < samples; i++) { const J = samples === 2 ? TWO[i] : JIT[i % 8]; x.render_quick(w, h, J[0], J[1]); x.acc_add(n); } x.acc_out(n, samples); }
         return this.out.subarray(0, n * 4);
     }

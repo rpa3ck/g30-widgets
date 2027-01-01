@@ -6,14 +6,14 @@
  */
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const { makePicture, dropPicture } = require('./kit/record');
-const KEEP = 32 << 20;                       // bytes of unpacked pictures at most; those not shown for longest go
+const KEEP = 12 << 20;                       // bytes of unpacked pictures at most; those not shown for longest go
 
 class Shots {
     constructor(dir, log, changed) {
         this.fd = fs.openSync(path.join(dir, 'shots.pics'), 'r'); const a = Buffer.alloc(4); fs.readSync(this.fd, a, 0, 4, 0); const n = a.readUInt32LE(0); if (!(n > 0 && n < 1 << 20)) throw new Error('shots.pics is damaged');
         const b = Buffer.alloc(n); fs.readSync(this.fd, b, 0, n, 4); this.list = JSON.parse(b.toString('utf8')); this.from = 4 + n;
         ['day', 'night'].forEach((k) => { if (this.list[k].turn.length !== 180 || this.list[k].turn.some((e) => !e)) throw new Error('shots.pics is not complete'); });
-        this.log = log; this.changed = changed; this.have = new Map(); this.queue = []; this.busy = 0; this.bytes = 0; this.clock = 0; this.bad = 0;
+        this.log = log; this.changed = changed; this.have = new Map(); this.queue = []; this.busy = 0; this.bytes = 0; this.clock = 0; this.bad = 0; this.keep = KEEP;
     }
     entry(look, key) { return key.reduce((o, k) => (o ? o[k] : undefined), this.list[look]); }
     /** the picture if it is here; else null, and it is fetched (first: before all that wait) */
@@ -32,9 +32,9 @@ class Shots {
     }
     /** 256 colours -> premultiplied RGBA, only when the picture goes to the renderer: packed it takes half the memory */
     pixels(d, e) {
-        const n = e.w * e.h, pal = new Uint32Array(256), buf = new ArrayBuffer(n * 4), o = new Uint32Array(buf), a = 768 + n; for (let i = 0; i < 256; i++) pal[i] = d[i * 3] | d[i * 3 + 1] << 8 | d[i * 3 + 2] << 16;
-        for (let i = 0; i < n; i++) { const t = d[a + i]; if (t === 255) o[i] = (pal[d[768 + i]] | 0xff000000) >>> 0; else if (t) { const c = pal[d[768 + i]]; o[i] = (Math.min(t, c & 255) | Math.min(t, c >> 8 & 255) << 8 | Math.min(t, c >> 16 & 255) << 16 | t << 24) >>> 0; } } return Buffer.from(buf);
+        const n = e.w * e.h, pal = new Uint32Array(256), buf = this.room && this.room.byteLength >= n * 4 ? this.room : (this.room = new ArrayBuffer(n * 5)), o = new Uint32Array(buf, 0, n), a = 768 + n; for (let i = 0; i < 256; i++) pal[i] = d[i * 3] | d[i * 3 + 1] << 8 | d[i * 3 + 2] << 16;
+        for (let i = 0; i < n; i++) { const t = d[a + i]; if (t === 255) o[i] = (pal[d[768 + i]] | 0xff000000) >>> 0; else if (t) { const c = pal[d[768 + i]]; o[i] = (Math.min(t, c & 255) | Math.min(t, c >> 8 & 255) << 8 | Math.min(t, c >> 16 & 255) << 16 | t << 24) >>> 0; } else o[i] = 0; } return Buffer.from(buf, 0, n * 4);      // (one room for all: the kit copies it at once)
     }
-    trim() { if (this.bytes <= KEEP) return; const a = Array.from(this.have).filter((x) => x[1].p).sort((x, y) => x[1].used - y[1].used); for (const [id, h] of a) { if (this.bytes <= KEEP * 0.9 || h.used > this.clock - 12) break; this.have.delete(id); this.bytes -= h.n; dropPicture(h.p); } }
+    trim() { if (this.bytes <= this.keep) return; const a = Array.from(this.have).filter((x) => x[1].p).sort((x, y) => x[1].used - y[1].used); for (const [id, h] of a) { if (this.bytes <= this.keep * 0.9 || h.used > this.clock - 12) break; this.have.delete(id); this.bytes -= h.n; dropPicture(h.p); } }
 }
 module.exports = { Shots };

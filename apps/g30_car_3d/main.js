@@ -18,8 +18,8 @@ const LOOK = {
 };
 const NAMES = { fl: 'Front left door', fr: 'Front right door', rl: 'Rear left door', rr: 'Rear right door', bonnet: 'Bonnet', boot: 'Boot', wfl: 'Front left window', wfr: 'Front right window', wrl: 'Rear left window', wrr: 'Rear right window' };
 const TYRE = { fl: 'Front left', fr: 'Front right', rl: 'Rear left', rr: 'Rear right' }, DOORS = ['fl', 'fr', 'rl', 'rr'], WINS = ['wfl', 'wfr', 'wrl', 'wrr'];
-const VIEWS = { Front: [122, 17, 10.6], Left: [180, 10, 11.4], Rear: [248, 18, 10.6], Right: [0, 10, 11.4], Above: [180, 80, 12.8] };
-const SEE = { fl: [158, 20], rl: [212, 20], fr: [22, 20], rr: [-32, 20], bonnet: [118, 34], boot: [250, 27], wfl: [160, 15], wrl: [200, 15], wfr: [20, 15], wrr: [-20, 15] };
+const VIEWS = { Front: [122, 17, 10.6], Left: [180, 17, 10.6], Rear: [248, 17, 10.6], Right: [0, 17, 10.6], Above: [180, 80, 12.8] };
+const SEE = { fl: 158, rl: 212, fr: 22, rr: -32, bonnet: 112, boot: 250, wfl: 160, wrl: 200, wfr: 20, wrr: -20 };      // from where an open part is seen best
 const AT = { fl: ['fl', [-0.9, -0.1, 0.72]], fr: ['fr', [0.9, -0.1, 0.72]], rl: ['rl', [-0.9, -1, 0.76]], rr: ['rr', [0.9, -1, 0.76]], bonnet: ['bonnet', [0, 2.1, 0.84]], boot: ['boot', [0, -2.48, 0.88]], wfl: ['fl', [-0.74, 0.05, 1.16]], wfr: ['fr', [0.74, 0.05, 1.16]], wrl: ['rl', [-0.74, -0.78, 1.18]], wrr: ['rr', [0.74, -0.78, 1.18]] };
 const DEMO = {
     parked: { gear: 'P', charge: 72 }, door: { gear: 'P', charge: 72, parts: { rl: 1 } }, all: { gear: 'P', charge: 72, parts: { fl: 1, fr: 1, rl: 1, rr: 1, bonnet: 1, boot: 1, wfl: 1, wfr: 1, wrl: 1, wrr: 1 } },
@@ -77,27 +77,27 @@ mgu.run({
         function follow() {
             const on = opened(), key = on.join() + '|' + rolling() + '|' + v.low.join(); if (key === scene) return; scene = key;
             if (mono() - hand < 8000 && !v.driving) return;
-            view = ''; goal.shift = on.length > 1 && on.some((k) => /r$/.test(k) || k === 'bonnet') ? 0.22 : 0.1;
+            view = ''; goal.shift = 0.1;                                  // (all at the height of the ready-made turn: the car turns on sharp pictures, then the part opens)
             if (!on.length && v.low.length && !rolling()) look({ fl: 150, fr: 30, rl: 206, rr: -26 }[v.low[0]], ...TABLE);
-            else if (!on.length) { if (rolling()) look(250, 33, 13.6); else { view = 'Front'; look(...VIEWS.Front); } } else if (on.length === 1) look(...SEE[on[0]], 11.6);
-            else if (on.every((k) => /l$/.test(k))) look(184, 24, 11); else if (on.every((k) => /r$/.test(k))) look(-4, 24, 11); else look(132, 44, 12.6);
+            else if (!on.length) { if (rolling()) look(250, 33, 13.6); else { view = 'Front'; look(...VIEWS.Front); } } else if (on.length === 1) look(SEE[on[0]], ...TABLE);
+            else if (on.every((k) => /l$/.test(k))) look(184, ...TABLE); else if (on.every((k) => /r$/.test(k))) look(-4, ...TABLE); else look(138, 30, 12);
         }
         const near = (o, k, to, dt, rate) => { const d = to - o[k]; if (Math.abs(d) < 0.002) { const c = o[k] !== to; o[k] = to; return c; } o[k] += d * (1 - Math.exp(-dt * rate)); return true; };
         const M = { bay: 1, power: 0, charge: 0, beam: 0 };
         /* how much of one processor core drawing may take, so the map, music and the rest of iDrive keep theirs: the setting "Processor use".
-         * frame: ms between frames at least; share: after each frame a pause, so that drawing is this part of the time; slow: ms a
+         * frame: ms between frames at least; share: after each frame a pause, so that drawing is this part of the time; move: the same for the second or so in which the view flies or a door swings; slow: ms a
          * moving picture may take before it is made smaller, quick: under this, larger again; best: the finest it gets (LEVELS). */
-        const USE = { low: { name: 'Low', frame: 50, share: 0.35, slow: 17, quick: 8, best: 2 }, medium: { name: 'Medium', frame: 32, share: 0.6, slow: 17, quick: 8, best: 0 }, high: { name: 'High', frame: 32, share: 0.9, slow: 24, quick: 10, best: 0 } };
+        const USE = { low: { name: 'Low', frame: 50, share: 0.35, move: 0.5, slow: 17, quick: 8, best: 2 }, medium: { name: 'Medium', frame: 32, share: 0.6, move: 0.85, slow: 17, quick: 8, best: 0 }, high: { name: 'High', frame: 32, share: 0.9, move: 0.95, slow: 24, quick: 10, best: 0 } };
         const use = () => USE[settings.get('processor')] || USE.medium, load = { next: 0, at: 0, cpu: 0, n: 0, kind: '', use: null, took: 0, seen: {} };
         const closed = () => Object.keys(now_).every((k) => now_[k] === 0), onTable = (o) => o.pitch === TABLE[0] && o.dist === TABLE[1] && o.shift === 0.1;
-        /** moves everything on by dt seconds; true when something did. The view turns on the ready-made pictures; to any other view it
-         * goes at once and the pictures fade (drawing a flight there is too slow on the head unit), but follows a finger or the knob. */
+        const SNAP = { yaw: 0.15, pitch: 0.1, dist: 0.01, shift: 0.0006 };      // closer than this is there: nobody sees the rest, and a sharp picture can come
+        /** moves everything on by dt seconds: the view flies to where it should be, doors and windows swing. true when something moved */
         function advance(dt) {
-            let c = false, r = false; const byHand = !!drag || mono() - hand < 600;
-            Object.keys(now_).forEach((k) => { const to = v.parts[k] || 0; if (now_[k] !== to) { now_[k] = to; c = true; } });
-            const free = byHand && !(shots && closed() && onTable(goal)); if (!free) ['pitch', 'dist', 'shift'].forEach((k) => { if (cam[k] !== goal[k]) { cam[k] = goal[k]; c = true; if (!byHand) cam.yaw = goal.yaw; } });
-            if (free) ['yaw', 'pitch', 'dist', 'shift'].forEach((k) => { c = near(cam, k, goal[k], dt, 16) || c; });
-            else if (shots && closed() && onTable(cam)) { if (Math.abs(goal.yaw - cam.yaw) < 0.3) cam.yaw = goal.yaw; else { near(cam, 'yaw', goal.yaw, dt, byHand ? 16 : 3.6); c = true; } } else if (cam.yaw !== goal.yaw) { cam.yaw = goal.yaw; c = true; }
+            let c = false, r = false; const byHand = !!drag || mono() - hand < 600, table = !!shots && onTable(cam) && onTable(goal) && closed(), rate = byHand ? 16 : table ? 5 : 3.6, away = Object.keys(SNAP).some((k) => cam[k] !== goal[k]);
+            // one after the other: closed, the view goes first and then things open; to a closed car's view only once all is closed
+            const first = !byHand && away && closed(), last = !byHand && away && !closed() && !opened().length;
+            if (!first) Object.keys(now_).forEach((k) => { const to = v.parts[k] || 0; if (now_[k] !== to) { now_[k] = now_[k] < to ? Math.min(to, now_[k] + dt / 0.9) : Math.max(to, now_[k] - dt / 0.7); c = true; } });
+            if (!last) Object.keys(SNAP).forEach((k) => { if (cam[k] === goal[k]) return; const d = goal[k] - cam[k], go = k === 'yaw' && table ? Math.max(Math.abs(d) * (1 - Math.exp(-dt * rate)), dt * 45) : 0; if (go) cam.yaw += Math.sign(d) * Math.min(Math.abs(d), go); else near(cam, k, goal[k], dt, rate); if (Math.abs(cam[k] - goal[k]) < (go ? STEP / 2 : SNAP[k])) cam[k] = goal[k]; c = true; });      // (never slower than the pictures change)
             r = near(M, 'bay', rolling() ? 0 : 1, dt, 5) || r; r = near(M, 'power', rolling() && v.power !== null ? v.power / 100 : 0, dt, 6) || r; r = near(M, 'charge', v.charge === null ? 0 : v.charge / 100, dt, 3) || r;
             r = near(M, 'beam', v.lamps && v.lamps.high ? 1 : v.lamps && v.lamps.head ? 0.6 : 0, dt, 8) || r;
             if (rolling() && v.speed) { const way = v.speed * 0.447 * dt * 0.35 * (v.back ? -1 : 1); road = (road + way + 300) % 300; wheel = (wheel - way / 0.34 * 180 / Math.PI) % 360; r = true; spin = true; } else spin = false;
@@ -105,24 +105,25 @@ mgu.run({
         }
 
         /* ---- the car's picture: a ready-made one where there is one (closed: a whole turn, the views, driving). Anything else is drawn
-         * here: quickly at first, then sharpened band by band. Lamps and wheels that differ from it are small pictures on top, kept.
+         * here as it moves (the view flying, doors and windows), quickly at first and sharpened band by band when it rests. Lamps and wheels that differ from it are small pictures on top, kept.
          * A scene: { key, kind, name, look, cam, pic: { p, box }, own, step, over } ---- */
-        const AREA = { x: 370, y: 80, w: 1550, h: 640 }, PASSES = 8, ALL = PASSES * BANDS, LEVELS = [[1, 3], [1, 2], [1, 1], [0.75, 1], [0.55, 1]], pool = [], FADE = 340;      // LEVELS: [size, passes] while moving, best first
+        const AREA = { x: 370, y: 80, w: 1550, h: 640 }, PASSES = 8, ALL = PASSES * BANDS, LEVELS = [[1, 3], [1, 2], [1, 1], [0.75, 1], [0.55, 1]], pool = [], FADE = 180;      // LEVELS: [size, passes] while moving, best first
         const STILLS = Object.assign({ Drive: [250, 33, 13.6] }, VIEWS), AMBER = [1.2, 0.09, 0], white = (k) => (k ? [k * 2.4, k * 2.7, k * 3.1] : null), base = (look) => (look === 'night' ? 0.5 : 0);      // base: how bright the lamps are in the pictures
-        let level = 3, cur = null, old = null, fadeAt = -1e9, cost = 0, band = 0, broken = !car, shown = 0, missing = 0, quiet = 0;
+        let level = 3, cur = null, old = null, fadeAt = -1e9, cost = 0, band = 0, broken = !car, shown = 0, missing = 0, quiet = 0, swingMs = 0, tidyMs = 0;
         function make(px, w, h, box) {
-            let b = pool.find((q) => q.b.length === px.length && !q.used);
-            if (!b) { b = { b: Buffer.allocUnsafe(px.length) }; pool.push(b); if (pool.length > 20) { const i = pool.findIndex((q) => !q.used && q !== b); if (i >= 0) pool.splice(i, 1); } }
-            b.b.set(px); b.used = true; return { q: b, p: makePicture(w, h, () => b.b), box };
+            const n = px.length; let b = pool.filter((q) => !q.used && q.b.length >= n && q.b.length <= n * 2).sort((q, o) => q.b.length - o.b.length)[0];      // (used again and again: new ones would pile up)
+            if (!b) { b = { b: Buffer.allocUnsafe(Math.ceil(n * 1.15 / 65536) * 65536) }; if (n < 65536) b.b = Buffer.allocUnsafe(n); pool.push(b); for (let i = 0; i < pool.length && pool.filter((q) => !q.used).length > 4; i++) if (!pool[i].used && pool[i] !== b) pool.splice(i--, 1); }
+            b.b.set(px); b.used = true; return { q: b, p: makePicture(w, h, () => b.b.slice(0, n)), box };
         }
         const drop = (o) => { if (o && o.q) { o.q.used = false; dropPicture(o.p); } };
-        const gone = (S) => { if (!S) return; drop(S.pic); (S.mine || []).forEach(drop); };
+        const gone = (S, but) => { if (!S || S === but) return; drop(S.pic); (S.mine || []).forEach(drop); gone(S.base, but); };
         const place = () => { const c = (cur && cur.cam) || cam; car.view(c.yaw, c.pitch, c.dist, c.shift); car.cy = 404; };
         /** gets car.wasm ready to draw scene S, lamps as in the ready-made pictures or as given */
         function ready(S, lamps) { car.look({ day: S.look === 'night' ? 0 : 1 }); const c = S.cam; car.view(c.yaw, c.pitch, c.dist, c.shift); car.cy = 404; car.pose(S.parts, S.wheel || 0); const k = base(S.look); car.lamps(Object.assign({ l: white(k), r: white(k), tail: k > 0 }, lamps)); }
         /** which scene belongs on the screen now */
         function wanted() {
             const look = v.night ? 'night' : 'day', shut = closed(), c = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, shift: cam.shift };
+            if (shots && shifting && goal.shift === 0.1 && !opened().length) { const name = Object.keys(STILLS).find((n) => STILLS[n][1] === goal.pitch && STILLS[n][2] === goal.dist && Math.abs(((goal.yaw - STILLS[n][0]) % 360 + 540) % 360 - 180) < 0.05); if (name) shots.get(look, ['still', name], true); }      // where the flight ends
             if (shots && shut && cam.shift === 0.1) {
                 const name = cam.yaw === goal.yaw && Object.keys(STILLS).find((n) => { const q = STILLS[n]; return q[1] === cam.pitch && q[2] === cam.dist && Math.abs(((cam.yaw - q[0]) % 360 + 540) % 360 - 180) < 0.05; });
                 if (name) return { key: look + name, kind: 'still', name, look, cam: c, shot: ['still', name] };
@@ -136,12 +137,20 @@ mgu.run({
             if (S.shot) {
                 let h = shots.get(S.look, S.shot);
                 if (S.kind === 'turn') { const dir = goal.yaw > cam.yaw ? 1 : -1; for (let d = 1; d <= 6; d++) shots.get(S.look, ['turn', (S.i + d * dir + TURN) % TURN], true);
-                    for (let d = 1; !h && d <= 6; d++) [d, -d].forEach((o) => { const i = (S.i + o + TURN) % TURN, q = !h && shots.have.get(S.look + '/turn/' + i); if (q && q.p) { h = q; S.cam.yaw += o * STEP; S.key += 'near'; } }); }      // the nearest one that is here, for now
+                    for (let d = 1; !h && d <= 6; d++) [d, -d].forEach((o) => { const i = (S.i + o + TURN) % TURN, q = !h && shots.have.get(S.look + '/turn/' + i); if (q && q.p) { h = q; S.cam.yaw += o * STEP; S.near = true; S.key += 'near'; } }); }      // the nearest one that is here, for now
                 if (!h) { if (!missing) missing = t; if (t - missing > 2500) { log.warn('pictures are not readable: drawing the car here'); shots = null; missing = 0; } return false; }
                 missing = 0; S.pic = { p: h.p, box: h.box }; return true;
             }
-            const byHand = shifting && (drag || mono() - hand < 600), L = LEVELS[byHand ? level : Math.min(level, 2)], t0 = mono(); ready(S); const box = car.bounds(AREA), w = Math.round(box.w * L[0]), h = Math.round(box.h * L[0]);
-            S.pic = make(car.quick(box, w, h, L[1]), w, h, box); S.hand = byHand; if (byHand) { const ms = mono() - t0; cost = cost ? cost * 0.7 + ms * 0.3 : ms; if (++develop.n % 6 === 0) { if (cost > use().slow && level < LEVELS.length - 1) { level++; cost = 0; } else if (cost < use().quick && level > use().best) { level--; cost = 0; } } }
+            // the view rests and a door or window moves: only its place is drawn anew, over the picture from before it moved (S.base)
+            const B = cur && (cur.base || cur), still = B && B.look === S.look && ['yaw', 'pitch', 'dist', 'shift'].every((k) => B.cam[k] === S.cam[k]);
+            if (shifting && still && !B.near) {
+                const keys = Object.keys(now_).filter((k) => now_[k] !== B.parts[k] || (v.parts[k] || 0) !== B.parts[k]), id = 'swing' + B.key + keys.join() + keys.map((k) => v.parts[k] || 0).join();
+                ready(S); let box = cur.base && cur.id === id ? cur.pic.box : null;
+                if (!box) { const steps = [0, 0.25, 0.5, 0.75, 1].map((f) => Object.assign({}, now_, keys.reduce((o, k) => { const q = [B.parts[k], now_[k], v.parts[k] || 0], lo = Math.min(...q), hi = Math.max(...q); o[k] = lo + (hi - lo) * f; return o; }, {}))); box = car.sweep(steps, keys, AREA); ready(S); }
+                if (box) { const t0 = mono(), L = LEVELS[Math.max(2, Math.min(level, 3))], w = Math.round(box.w * L[0]), h = Math.round(box.h * L[0]); S.pic = make(car.swing(box, w, h, 1, keys, id), w, h, box); S.base = B; S.id = id; S.moving = true; swingMs = swingMs ? swingMs * 0.7 + (mono() - t0) * 0.3 : mono() - t0; return true; }
+            }
+            const L = LEVELS[shifting ? level : Math.min(level, 2)], t0 = mono(); ready(S); const box = car.bounds(AREA), w = Math.round(box.w * L[0]), h = Math.round(box.h * L[0]);
+            S.pic = make(car.quick(box, w, h, L[1]), w, h, box); S.moving = shifting; if (shifting) { const ms = mono() - t0; cost = cost ? cost * 0.7 + ms * 0.3 : ms; if (++develop.n % 6 === 0) { if (cost > use().slow && level < LEVELS.length - 1) { level++; cost = 0; } else if (cost < use().quick && level > use().best) { level--; cost = 0; } } }
             return true;
         }
         develop.n = 0;
@@ -155,7 +164,7 @@ mgu.run({
             ['wheel', 'turn', 'brake'].forEach((kind) => {
                 const keyOf = (s) => (kind === 'turn' ? want.turn[s] : want[kind]); if (kind === 'turn' ? !(want.turn.l || want.turn.r) : !want[kind]) return;
                 if (ours && (ours[kind] || kind !== 'wheel')) { Object.keys(ours[kind] || {}).forEach((s) => { const key = keyOf(s); if (!key) return; const h = shots.get(S.look, ['patch', S.name, kind, s, key]), id = kind + s; if (h) S.made[id] = h; if (S.made[id]) over.push(S.made[id]); }); return; }
-                if (!S.made[kind]) { ready(S); if (!S.picks) { car.forget(); S.picks = true; } S.made[kind] = car.spots(S.pic.box, kind).filter((s) => { car.render(s, s.w, s.h, 1); return car.seen(s); }); car.pick(S.made[kind]); S.made[kind].forEach((s) => { s.by = {}; s.side = s.draws.some((d) => car.car.draws[d].m.kind === 'lamp_l') ? 'l' : 'r'; }); }
+                if (!S.made[kind]) { ready(S); if (!S.picks) { car.forget(); S.picks = true; } S.made[kind] = car.spots(S.base ? AREA : S.pic.box, kind).filter((s) => { car.render(s, s.w, s.h, 1); return car.seen(s); }); car.pick(S.made[kind]); S.made[kind].forEach((s) => { s.by = {}; s.side = s.draws.some((d) => car.car.draws[d].m.kind === 'lamp_l') ? 'l' : 'r'; }); }
                 S.made[kind].forEach((s) => { const key = keyOf(s.side); if (!key) return; if (!s.by[key]) {
                     ready(S, kind === 'turn' ? { [s.side]: key === 'a' ? AMBER : white(k) } : kind === 'brake' ? { brake: L.brake === true, tail: k > 0 } : {}); if (kind === 'wheel') car.pose(S.parts, Number(key) * WHEEL); s.by[key] = make(car.spot(s, 4), s.w, s.h, s); S.mine.push(s.by[key]); if (S.step < ALL) S.step = 0; } over.push(s.by[key]); });
             });
@@ -166,20 +175,25 @@ mgu.run({
             if (broken) return false; let fresh = false; const W = wanted();
             if (!cur || W.key !== cur.key) {
                 if (develop(W, t) && !(cur && cur.key === W.key)) {
-                    const glide = cur && ((cur.kind === 'turn' || cur.name === 'Front') && (W.kind === 'turn' || W.name === 'Front') && cur.look === W.look || W.hand);
-                    if (glide || !cur) gone(cur); else { gone(old); old = cur; fadeAt = t; } cur = W; fresh = true; shown++; quiet = t; if (W.name) patches.ahead = W;
+                    const same = cur && !shifting && (cur.kind === 'live' || cur.look !== W.look); gone(old, W.base); old = same ? cur : null; if (same) fadeAt = t; else if (W.base !== cur) { if (cur && W.base && cur.base === W.base) cur.base = null; gone(cur); }      // at rest the sharp picture comes over the quick one
+                    cur = W; fresh = true; shown++; quiet = t; if (W.name) patches.ahead = W;
                 }
             }
             if (!cur) return false; if (old && t - fadeAt > FADE) { gone(old); old = null; fresh = true; } if (old || shifting) { quiet = t; fresh = true; }
-            const S = cur; if (!(S.kind === 'turn' && shifting) && !S.hand) fresh = patches(S, t) || fresh; if (S.hand && !shifting) S.hand = false;
+            const S = cur; if (!(S.kind === 'turn' && shifting) && !(S.moving && shifting)) fresh = patches(S, t) || fresh;
             if (t - quiet > 120 && !S.name && S.step < ALL && W.key === S.key) {                     // no ready-made sharp picture of this: made here
-                const t0 = mono(), B = S.sharp || (ready(S), S.kind === 'turn' ? car.bounds(AREA) : S.pic.box); S.sharp = B; ready(S); car.band(B, S.step++); const n = S.step / BANDS;
-                if (n === 2 && S.kind === 'live' || n === PASSES) { const px = make(car.mean(B.w, B.h, n), B.w, B.h, B); drop(S.pic); S.pic = px; fresh = true; } const ms = mono() - t0; band = band ? band * 0.8 + ms * 0.2 : ms;
-            } else if (shots && t - quiet > 400 && patches.ahead && !shots.queue.length) {           // what comes next, read while nothing moves: the wheels and lamps of this view, the other views, the turn to both sides
-                const A = patches.ahead, ask = (k) => shots.get(A.look, k, true), P = shots.entry(A.look, ['patch', A.name]) || {}; patches.ahead = null; Object.keys(P).forEach((kind) => Object.keys(P[kind]).forEach((s) => Object.keys(P[kind][s]).forEach((key) => ask(['patch', A.name, kind, s, key])))); Object.keys(STILLS).forEach((n) => ask(['still', n])); if (!v.driving) for (let i = 0; i < 80; i++) ask(['turn', i % 2 ? TURN - (i + 1) / 2 : i / 2]);
+                const t0 = mono(), B = S.sharp || (ready(S), car.bounds(AREA)); S.sharp = B; ready(S); car.band(B, S.step++); const n = S.step / BANDS;
+                if (n === 2 && S.kind === 'live' || n === PASSES) { const px = make(car.mean(B.w, B.h, n), B.w, B.h, B); drop(S.pic); S.pic = px; gone(S.base); S.base = null; fresh = true; } const ms = mono() - t0; band = band ? band * 0.8 + ms * 0.2 : ms;
+            } else if (shots && t - quiet > 400 && patches.ahead && !shots.queue.length) {           // what comes next, read while nothing moves: the wheels and lamps of this view, some of the turn to both sides
+                const A = patches.ahead, ask = (k) => shots.get(A.look, k, true), P = shots.entry(A.look, ['patch', A.name]) || {}; patches.ahead = null; Object.keys(P).forEach((kind) => Object.keys(P[kind]).forEach((s) => Object.keys(P[kind][s]).forEach((key) => ask(['patch', A.name, kind, s, key])))); if (!v.driving) for (let i = 0; i < 30; i++) ask(['turn', i % 2 ? TURN - (i + 1) / 2 : i / 2]);
             }
             return fresh;
         }
+        /* pictures on their way to the renderer leave much behind that Node clears up late, and memory is shared by all apps: cleared
+         * once when things come to rest, where the moment it takes is not seen */
+        let sweep = null; try { require('v8').setFlagsFromString('--expose_gc'); sweep = require('vm').runInNewContext('gc'); } catch (e) { sweep = null; }
+        let tidied = 0;
+        function tidy(t) { if (typeof sweep !== 'function' || shown - tidied < 8 || shifting || spin || old || t - quiet < 1500 || settling() || (shots && (shots.busy || shots.queue.length))) return; tidied = shown; const t0 = mono(); guard('tidy', () => sweep()); tidyMs = mono() - t0; if (shots && shots.keep > 4e6 && process.memoryUsage().rss > 165 * 1048576) { shots.keep = 4e6; shots.trim(); } }      // (the limit is 192 MB)
         const settling = () => !!(cur && !cur.name && cur.step < ALL);
 
         /* ---- drawing ---- */
@@ -251,8 +265,8 @@ mgu.run({
             const put = (m, x, y, ax, ay) => { [[5, mix(C.ring, 0.45)], [1.6, mix(C.ink, 0.75)]].forEach((q) => sr.line(ax, ay, m.x, m.y, q[0], q[1])); sr.arc(m.x, m.y, 0, 7.5, 0, 360, C.ink); sr.arc(m.x, m.y, 0, 5.2, 0, 360, C.ring); text(m.s, x, y, 25, C.ink); far = Math.max(far, x + m.w); };
             ['l', 'r'].forEach((q) => {
                 const a = side[q].sort((m, n) => m.y - n.y); if (!a.length) return; const wide = Math.max(...a.map((m) => m.w)), x = q === 'l' ? Math.min(L, ...a.map((m) => m.x)) - 34 : Math.max(R, ...a.map((m) => m.x)) + 34;
-                if (a.length === 1 && (q === 'l' ? x - wide < 620 : x + wide > 1530)) { const m = a[0], y = Math.max(150, T - 34); let lx = Math.min(1530 - m.w, Math.max(620, m.x - m.w / 2)); above.forEach((o) => { if (lx < o[1] + 24 && o[0] < lx + m.w + 24) lx = m.x > (o[0] + o[1]) / 2 ? o[1] + 24 : o[0] - 24 - m.w; }); above.push([lx, lx + m.w]); put(m, lx, y, Math.min(lx + m.w - 8, Math.max(lx + 8, m.x)), y + 12); return; }
-                const at = q === 'l' ? Math.max(620 + wide, x) : Math.min(pl.w - 48 - wide, x); let y = 176; a.forEach((m) => { m.ly = Math.max(y, m.y - 54); y = m.ly + 46; }); const over = y - 46 - 560; if (over > 0) a.forEach((m, i) => { m.ly = Math.max(176 + i * 46, m.ly - over); });
+                if (a.length === 1 && (q === 'l' ? x - wide < 620 : x + wide > 1530)) { const m = a[0], y = Math.max(150, Math.min(T - 34, m.y - 64)); let lx = Math.min(1530 - m.w, Math.max(620, m.x - m.w / 2)); above.forEach((o) => { if (lx < o[1] + 24 && o[0] < lx + m.w + 24) lx = m.x > (o[0] + o[1]) / 2 ? o[1] + 24 : o[0] - 24 - m.w; }); above.push([lx, lx + m.w]); put(m, lx, y, Math.min(lx + m.w - 8, Math.max(lx + 8, m.x)), y + 12); return; }
+                const at = q === 'l' ? Math.max(584 + wide, x) : Math.min(pl.w - 48 - wide, x); let y = 176; a.forEach((m) => { m.ly = Math.max(y, m.y - 54); y = m.ly + 46; }); const over = y - 46 - 560; if (over > 0) a.forEach((m, i) => { m.ly = Math.max(176 + i * 46, m.ly - over); });
                 a.forEach((m) => put(m, q === 'l' ? at - m.w : at, m.ly, at + (q === 'l' ? 10 : -10), m.ly - 9));
             });
             if (!all.length && !rolling()) Object.keys(TYRE).forEach((k) => { if (v.tyres[k] === null) return; const low = v.low.indexOf(k) >= 0, p = P(k[1] === 'l' ? -1.78 : 1.78, k[0] === 'f' ? 1.49 : -1.49), hidden = p[1] > 640 || p[1] < 130 || p[0] < 640 || (p[0] > L && p[0] < R && !(p[1] > P(k[1] === 'l' ? -0.95 : 0.95, k[0] === 'f' ? 1.49 : -1.49)[1] + 6)); if (!hidden) text(Math.round(v.tyres[k]) + ' psi', p[0], p[1] + 8, low ? 32 : 26, low ? C.warn : C.soft, { align: 'center' }); });
@@ -267,7 +281,7 @@ mgu.run({
         }
         const pct = (x) => (x === null ? '--' : x.toFixed(0) + ' %');
         function debug(cv, C) {
-            cv.text('Version ' + ctx.spec.version + (broken ? '   3D off' : '   3D ' + Math.round(LEVELS[level][0] * 100) + ' % x ' + LEVELS[level][1] + ': ' + cost.toFixed(0) + ' ms; pictures ' + (shots ? shots.have.size + ' here, ' + Math.round(shots.bytes / 1048576) + ' MB' : 'off') + '; ' + Math.round(process.memoryUsage().rss / 1048576) + ' MB in all; band ' + band.toFixed(0) + ' ms, frame ' + load.took.toFixed(0) + ' ms'), 24, 62, 17, C.text, { font: 'bold', literal: true });
+            cv.text('Version ' + ctx.spec.version + (broken ? '   3D off' : '   3D ' + Math.round(LEVELS[level][0] * 100) + ' % x ' + LEVELS[level][1] + ': ' + cost.toFixed(0) + ' ms, door ' + swingMs.toFixed(0) + ' ms; pictures ' + (shots ? shots.have.size + ' here, ' + Math.round(shots.bytes / 1048576) + ' MB' : 'off') + '; ' + Math.round(process.memoryUsage().rss / 1048576) + ' MB in all, tidy ' + tidyMs.toFixed(0) + ' ms; band ' + band.toFixed(0) + ' ms, frame ' + load.took.toFixed(0) + ' ms'), 24, 62, 17, C.text, { font: 'bold', literal: true });
             // the three levels side by side: what each really did; a tap chooses one
             Object.keys(USE).forEach((k, i) => { const U = USE[k], x = 24 + i * 518, on = use() === U, L = load.seen[U.name] || {}, say = (q) => (L[q] ? Math.round(L[q].fps) + ' fps, ' + Math.round(L[q].cpu) + ' %' : '--');
                 cv.roundRect(x, 74, 506, 54, 8, on ? G.withAlpha(C.accent, 0.35) : G.withAlpha(C.text, 0.08)); cv.text('Processor use: ' + U.name, x + 12, 95, 18, C.text, { font: 'bold', literal: true });
@@ -303,7 +317,7 @@ mgu.run({
         let last = mono(), minute = -1, lastDebug = 0, lastRead = -1e9;
         ctx.loop('MAIN', 30, () => {
             const t = mono(); if (t < load.next - 4) return load.next - t; if (input.asleep()) { last = t; load.at = 0; return 250; }
-            const done = guard('frame', frame), took = mono() - t, U = use(), wait = Math.max(U.frame - 1, took / U.share); if (load.use !== U) { load.use = U; load.at = 0; cost = 0; level = Math.max(level, U.best); changed = true; } load.next = t + wait; if (shifting || spin) load.took = load.took * 0.9 + took * 0.1; measure(t, shifting ? 'turning' : spin ? 'driving' : 'still');
+            const done = guard('frame', frame), took = mono() - t, U = use(), wait = Math.max(U.frame - 1, took / (shifting && cur && cur.kind === 'live' ? U.move : U.share)); if (load.use !== U) { load.use = U; load.at = 0; cost = 0; level = Math.max(level, U.best); changed = true; } load.next = t + wait; if (shifting || spin) load.took = load.took * 0.9 + took * 0.1; measure(t, shifting ? 'turning' : spin ? 'driving' : 'still');
             return Promise.resolve(done).then(() => (moving || spin || old || arrived || settling() ? Math.max(0, load.next - mono()) : 50));
         });
         /** frames a second and how much of one processor core the app really takes, for each level and what it was doing; for Debug */
@@ -323,17 +337,19 @@ mgu.run({
             const cv = ctx.canvas(1600, 520), T = ctx.theme();
             if (page === 1) { if (!changed && t - lastDebug < 1000) return undefined; lastDebug = t; changed = false; cv.clear(T.bg); G.frame(cv, T, ['Car', 'Debug'], 1, [settings.get('demo') === 'on' && { text: 'Demo' }]); debug(cv, T); cv.scroll = false; return ui.image('MAIN_GFX', cv); }
             const moved = advance(dt); moving = moved; arrived = false; const C = v.night ? LOOK.night : LOOK.day; let redraw = changed || moved;
-            if (!broken) { const p = guard('3D car', () => picture(t)); place(); if (failed['3D car'] >= 5) { broken = true; redraw = true; log.error('3D car off'); } redraw = redraw || !!p; }
+            if (!broken) { const p = guard('3D car', () => picture(t)); place(); tidy(t); if (failed['3D car'] >= 5) { broken = true; redraw = true; log.error('3D car off'); } redraw = redraw || !!p; }
             if (cv.place !== pl) redraw = true; if (!redraw) return undefined; if (changed) rev++; changed = false; pl = cv.place;
             cv.clear(C.back); G.frame(cv, T, ['Car', 'Debug'], 0, [settings.get('demo') === 'on' && { text: 'Demo' }]);
             if (!(pl && pl.full)) { cv.text(note ? note.h : 'My G30', 60, 120, 40, C.ink, { font: 'bold' }); cv.text('The 3D view needs the GPU renderer and the full-screen layout.', 60, 170, 26, C.soft, { font: 'label' }); return ui.image('MAIN_GFX', cv); }
             if (!sr || sr.w !== pl.w || sr.h !== pl.h) sr = new Recorder(pl.w, pl.h); sr.reset(); sr.fillRect(0, 80, pl.w, pl.h - 80, C.back); sr.fillRect(0, 80, COLUMN - pl.x, pl.h - 80, '#000000');   // (BMW's back column shows through the top of this; black as it is, down to the bottom)
             let away = false;
-            const at = (cur ? cur.key : '') + v.night, paint = (S) => { const put = (o) => sr.picture(o.p, o.box.x - pl.x, o.box.y - pl.y, o.box.w, o.box.h, 0); put(S.pic); S.over.forEach(put); };
+            const at = (cur ? cur.key : '') + v.night, put = (o) => sr.picture(o.p, o.box.x - pl.x, o.box.y - pl.y, o.box.w, o.box.h, 0), paint = (S) => {
+                if (S.base) { const c = S.pic.box, X = c.x - pl.x, Y = c.y - pl.y; [[0, 0, pl.w, Y], [0, Y + c.h, pl.w, pl.h - Y - c.h], [0, Y, X, c.h], [X + c.w, Y, pl.w - X - c.w, c.h]].forEach((q) => { if (!(q[2] > 0 && q[3] > 0)) return; sr.clip(q[0], q[1], q[2], q[3]); put(S.base.pic); S.base.over.forEach(put); }); sr.noclip(); }      // all but the place drawn anew
+                put(S.pic); S.over.forEach(put); };
             if (broken) text('The 3D car could not be shown. The rest still works.', 1060, 400, 28, C.soft, { align: 'center' });
             else if (cur) {
-                const f = old ? Math.min(1, (t - fadeAt) / FADE) : 1; if (old) { sr.alpha(1 - f * f); paint(old); sr.alpha(f); }
-                layer('floor', [at, M.beam.toFixed(2), M.bay.toFixed(2), M.charge.toFixed(3)].join(), () => ground(C)); guard('road', () => lanes(C)); paint(cur); if (old) sr.alpha(1); away = layer('labels', at + rev, () => labels(C)) || false;
+                layer('floor', [at, M.beam.toFixed(2), M.bay.toFixed(2), M.charge.toFixed(3)].join(), () => ground(C)); guard('road', () => lanes(C)); if (old) { paint(old); sr.alpha(Math.min(1, (t - fadeAt) / FADE)); }
+                paint(cur); if (old) sr.alpha(1); away = layer('labels', at + rev, () => labels(C)) || false;
             }
             layer('left side', rev, () => left(C)); layer('right side', rev + '' + away, () => right(C, away)); layer('controls', rev, () => controls(C));
             cv.xf(1, 0, 0).append(sr).xf(); guard('knob places', () => places(cv)); return ui.image('MAIN_GFX', cv);
