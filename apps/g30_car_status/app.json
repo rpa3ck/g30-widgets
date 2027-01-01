@@ -1,0 +1,153 @@
+{
+  "id": "g30_car_status",
+  "title": "Car Status",
+  "description": "Home-screen widget with a picture of the car: open doors, windows, bonnet and boot, indicators and high beams. Reads only what the car broadcasts.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAB8",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "idrive7-renderd": "2.1.15"
+  },
+  "signals": {
+    "de.bmw.body.DoorsWindowsRoofMirrors": {
+      "_optional": "the doors, windows, bonnet and boot",
+      "CentralLockingSystemAndPanelStatus": "s"
+    },
+    "de.bmw.body.Light": {
+      "_optional": "the indicators",
+      "StatusFunctionsIndicators": "s",
+      "LampExterior2": "s"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusLightStatus": "rs"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "_optional": "the car locked and left: the widget then stops drawing",
+      "VehicleCondition": "s",
+      "vehicleConditionNoCrc": "s"
+    }
+  },
+  "startWidget": {
+    "comment": "Layout and cells as eDrive's widget (BMW's Drive Recorder layout). The small size shows no picture, so it gets text lines.",
+    "name": "Car Status",
+    "layout": "LT_Table_OnlineApps_DriveRecorderWidget",
+    "image": "BackgroundImage1",
+    "scale": 2,
+    "size": [
+      384,
+      256
+    ],
+    "safe": [
+      0.09,
+      0.17
+    ],
+    "cells": {
+      "ErrorInfo": [
+        false,
+        "Bool"
+      ],
+      "background": [
+        true,
+        "Bool"
+      ],
+      "ProgressbarVisible": [
+        false,
+        "Bool"
+      ],
+      "TextRecordings": [
+        "",
+        "Text"
+      ]
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "Car Status",
+      "buttons": [
+        [
+          "BTN_PAGE",
+          "Next page"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "config": {
+    "comment": "fields: which field of CentralLockingSystemAndPanelStatus says each part is open. null = not known yet: read it off the Debug page in the car (open the part, see what changes), never guess it.",
+    "fields": {
+      "bonnet": null,
+      "boot": null,
+      "wfl": null,
+      "wfr": null,
+      "wrl": null,
+      "wrr": null
+    }
+  },
+  "settings": [
+    {
+      "key": "wheel",
+      "label": "Steering wheel",
+      "type": "choice",
+      "default": "left",
+      "options": [
+        [
+          "left",
+          "Left"
+        ],
+        [
+          "right",
+          "Right"
+        ]
+      ]
+    },
+    {
+      "key": "theme",
+      "label": "Colour theme",
+      "type": "choice",
+      "default": "m_tricolour",
+      "options": [
+        [
+          "m_red",
+          "M Red"
+        ],
+        [
+          "m_tricolour",
+          "M Tricolour"
+        ],
+        [
+          "ice",
+          "Ice White"
+        ],
+        [
+          "amber",
+          "Night Amber"
+        ]
+      ]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Never"
+        ],
+        [
+          "on",
+          "Always"
+        ]
+      ]
+    }
+  ],
+  "iconGlyph": "CAR"
+}
