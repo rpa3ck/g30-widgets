@@ -2,7 +2,7 @@
   "id": "g30_car_3d",
   "title": "My G30",
   "description": "The car with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "maxDiskUsage": 104857600,
   "vendor": "custom",
   "loggingId": "OAB9",
@@ -40,7 +40,11 @@
       "positionWindowRegulatorDRDR": "s",
       "positionWindowRegulatorPSDR": "s",
       "displayConditionHybrid": "s",
-      "dataRangeDisplay": "s"
+      "dataRangeDisplay": "s",
+      "displayChargingStatus": "s",
+      "statusCharging": "s",
+      "dataHighVoltageStorage": "s",
+      "displayDataHighVoltageStorage": "s"
     },
     "de.bmw.infotainment.vehicle.A4A": {
       "_optional": "the windows (or from LSCDataSink)",
@@ -52,7 +56,9 @@
     "de.bmw.infotainment.navigation.guiding.Guidance": {
       "_optional": "the road name",
       "_instances": "Main_Instance",
-      "currentRoad": "rs"
+      "currentRoad": "rs",
+      "nextDestinationInfo": "rs",
+      "currentLaneGuiding": "rs"
     },
     "de.bmw.infotainment.navigation.navigationstatus.NavigationStatus": {
       "_optional": "the street and town",
@@ -62,7 +68,8 @@
       "_optional": "engine, oil and 12 V battery",
       "statusEngineSpeed2": "rs",
       "statusEngineTemperature": "rs",
-      "statusBattery2": "rs"
+      "statusBattery2": "rs",
+      "statusHandBrake": "rs"
     },
     "de.bmw.infrastructure.VehicleInformation": {
       "VehicleType": "s",
@@ -78,12 +85,20 @@
       "_optional": "range, fuel and trip",
       "statusRangeTankStatus": "rs",
       "statusBordcomputerTravelData": "rs",
-      "displayRangeElectricVehicle": "rs"
+      "displayRangeElectricVehicle": "rs",
+      "statusBordcomputerAverage": "rs",
+      "statusBordcomputerElectricData": "rs",
+      "statusConsumptionAverageElectricVehicle": "rs",
+      "statusActiveCCMessage": "rs",
+      "statusDrivingStyleDisplay": "rs"
     },
     "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
       "_optional": "electric power and regen, charge",
       "statusPowerRelativHybrid": "rs",
-      "statusChargeOfBatteryHybrid": "rs"
+      "statusChargeOfBatteryHybrid": "rs",
+      "statusOperatingModeHybrid": "rs",
+      "statusAnticipatedModeHybrid": "rs",
+      "statusPowertrainHybrid": "s"
     },
     "de.bmw.infotainment.vehicle.TPMS": {
       "_optional": "tyre pressures",
@@ -100,11 +115,13 @@
     },
     "de.bmw.dass.driverassistanceapplications.StatusDisplayXADAndSpeed": {
       "_optional": "the speed on the dial (or the measured one)",
-      "statusDisplaySpeed": "s"
+      "statusDisplaySpeed": "s",
+      "statusDisplayXAD": "s"
     },
     "de.bmw.dass.driverassistanceapplications.TrafficSignDisplayControl": {
       "_optional": "the speed limit",
-      "displaySpeedLimitAndNoPassingRestriction": "s"
+      "displaySpeedLimitAndNoPassingRestriction": "s",
+      "displayDriverAssistanceLongitudinal": "s"
     },
     "de.bmw.sensors.objects.RecogFrontCameraLightDetection": {
       "_optional": "the lights the front camera sees, only on Debug",
@@ -112,6 +129,50 @@
         "controlHighBeamAssistant",
         "mainBeamAssistantDataObject1",
         "mainBeamAssistantDataObject2"
+      ]
+    },
+    "de.bmw.dass.driverassistanceapplications.DisplayDriverAssistanceLateralCoordinated": {
+      "_optional": "only for the page Signals",
+      "displayLaneMarkings": "s",
+      "displaySteeringWheel": "s",
+      "displayArrows": "s",
+      "displayStoppingFunction": "s"
+    },
+    "de.bmw.dass.driverassistanceapplications.DisplayDriverAssistanceLateral": {
+      "_optional": "only for the page Signals",
+      "driverAssistanceDisplayLateral": "s"
+    },
+    "de.bmw.infotainment.fasus.FASuS": {
+      "_optional": "only for the page Signals",
+      "statusFAS": "s",
+      "displayDriverAssistenceSystemLongitudinalGuidance": "s",
+      "displayDrivingAssistentSystemsMode": "s",
+      "statusPDCDistanceFront2": "s"
+    },
+    "de.bmw.chassis.VehicleModel": {
+      "_optional": "only for the page Signals",
+      "MileageVehicle": "s"
+    },
+    "de.bmw.infotainment.checkcontrol.CheckControlMaster": {
+      "_optional": "only for the page Signals",
+      "basicList": "rs"
+    },
+    "de.bmw.dass.BeltContactSeatOccupancy": {
+      "_optional": "only for the page Signals",
+      "StatusBeltContactSeatOccupying": "s"
+    },
+    "de.bmw.powertrain.Range": {
+      "_optional": "only for the page Signals",
+      "dataRangeDisplay": "s"
+    },
+    "de.bmw.infotainment.cbs.ConditionBasedServices": {
+      "_optional": "only for the page Signals",
+      "cBSList": "rs"
+    },
+    "de.bmw.dass.driverassistanceapplications.KeepDistanceObjectsLegacy": {
+      "_optional": "only for the page Signals",
+      "_broadcasts": [
+        "keepDistanceObjects1"
       ]
     }
   },

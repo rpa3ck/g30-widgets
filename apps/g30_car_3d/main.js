@@ -10,6 +10,7 @@ const Clean = require('./clean');
 const { read } = require('./read');
 const { Space } = require('./space');
 const { Pics } = require('./pics');
+const { Seen } = require('./seen');
 
 const LOOK = {
     day: { back: '#c5cdd3', ink: '#14212e', soft: '#4b5b69', gauge: '#0b6fd0', regen: '#0d8a57', warn: '#b34700', ring: '#ffffff', shadow: 0.5, floor: '#dfe4e8', m: ['#4ba3dc', '#1b3f86', '#d3202c'] },
@@ -46,7 +47,7 @@ mgu.run({
         const { ui, settings, log } = ctx;
         const failed = {}, problems = [];
         const guard = (name, run) => { try { const r = run(); failed[name] = 0; return r; } catch (e) { failed[name] = (failed[name] || 0) + 1; const what = name + ': ' + (e && e.message || e); if (problems.indexOf(what) < 0) { problems.push(what); while (problems.length > 6) problems.shift(); log.warn(what); } return undefined; } };
-        let changed = true, fed = false, seen = '', page = 0;
+        let changed = true, fed = false, seen = '', page = 0, open_ = -1; const more = guard('signals page', () => new Seen(ctx));
         const car = new Space(), input = read(ctx, () => { fed = true; }), pics = guard('pictures', () => new Pics(__dirname, log));
         let night = null; input.listen('de.bmw.infotainment.vehicle.Vehicle', { statusDayNightChangeOver: (v) => { const x = v && typeof v === 'object' ? v.dayNightChangeOver : v; if (x === 1 || x === 'TAG') night = false; else if (x === 2 || x === 'NACHT') night = true; } });
         settings.onChange(() => { changed = true; });
@@ -271,6 +272,16 @@ mgu.run({
             problems.slice(-2).forEach((e, i) => cv.text(e.slice(0, 160), 24, 506 + i * 17, 14, C.warn, { font: 'label', literal: true }));
         }
 
+        /** what came of the signals the app does not use yet; a tap on one shows all of it */
+        function signals(cv, C) {
+            const L = more ? more.list : []; if (open_ >= 0 && L[open_]) {
+                const r = L[open_]; cv.text(r.name, 24, 84, 22, C.text, { font: 'bold', literal: true }); cv.text(r.n ? r.n + ' times' + (r.secret ? '. It holds a place, so it is not shown.' : '') : r.state, 24, 112, 17, C.dim, { font: 'label', literal: true });
+                if (!r.secret) r.parts().slice(0, 57).forEach((q, i) => cv.text(q.slice(0, 62), 24 + Math.floor(i / 19) * 524, 142 + (i % 19) * 19.5, 15, C.text, { font: 'label', literal: true })); cv.target(0, 60, 1600, 460, () => { open_ = -1; changed = true; }, 'signals-back', 4); return;
+            }
+            cv.text('What the car sent since the app started: ' + L.filter((r) => r.n).length + ' of ' + L.length + '. Tap one to see all of it.', 24, 66, 17, C.text, { font: 'bold', literal: true });
+            L.forEach((r, i) => { const x = Math.floor(i / 18) * 800 + 24, y = 96 + (i % 18) * 23.4; cv.text(r.name.slice(0, 36), x, y, 15, r.n ? C.text : C.dim, { font: 'bold', literal: true }); cv.text(r.line().slice(0, 78), x + 272, y, 13, r.n ? C.text : C.dim, { font: 'label', literal: true }); cv.target(x - 8, y - 16, 784, 23, () => { open_ = i; changed = true; }, 'signal-' + i, 4); });
+        }
+
         /* ---- the iDrive knob: the header's tabs, the switch, the views, then the car itself, which it turns (only parked) ---- */
         let knobBar = null, knobAt = -1e9;
         /** the next view round the car; by the knob, with all closed, a free turn that settles at the nearest one */
@@ -292,7 +303,7 @@ mgu.run({
             drag.x = x; drag.y = y; changed = true;
             if (phase === 3) { if (drag.moved && !drag.done && closed() && !fade && !goal.drive && !cam.drive) { hand = mono() - 400; look(nearest(goal.yaw - (Math.abs(wide) > 60 ? Math.sign(wide) * 24 : 0))); } if (!drag.moved) { const h = hits.find((q) => x >= q[0] && x < q[0] + q[2] && y >= q[1] && y < q[1] + q[3]); if (h) h[4](); } drag = null; } return true;
         }));
-        ui.onClick('BTN_PAGE', () => { page = 1 - page; changed = true; }); if (ctx.onTab) ctx.onTab((i) => { page = i; changed = true; });
+        ui.onClick('BTN_PAGE', () => { page = (page + 1) % 3; open_ = -1; changed = true; }); if (ctx.onTab) ctx.onTab((i) => { page = i; open_ = -1; changed = true; });
 
         /* ---- every display refresh; draws only when something changed ---- */
         let last = mono(), minute = -1, lastDebug = 0, lastRead = -1e9;
@@ -316,11 +327,12 @@ mgu.run({
                 if (now !== seen) { seen = now; changed = true; } if (speedKey() !== ticked) { ticked = speedKey(); tick = true; }
             }
             const cv = ctx.canvas(1600, 520), T = ctx.theme();
-            if (page === 1) { if (!changed && t - lastDebug < 1000) return undefined; lastDebug = t; changed = false; cv.clear(T.bg); G.frame(cv, T, ['Car', 'Debug'], 1, [settings.get('demo') === 'on' && { text: 'Demo' }]); debug(cv, T); cv.scroll = false; return ui.image('MAIN_GFX', cv); }
+            if (page === 2) { if (!changed && t - lastDebug < 1000) return undefined; lastDebug = t; changed = false; cv.clear(T.bg); G.frame(cv, T, ['Car', 'Debug', 'Signals'], 2, []); guard('signals page', () => signals(cv, T)); cv.scroll = false; return ui.image('MAIN_GFX', cv); }
+            if (page === 1) { if (!changed && t - lastDebug < 1000) return undefined; lastDebug = t; changed = false; cv.clear(T.bg); G.frame(cv, T, ['Car', 'Debug', 'Signals'], 1, [settings.get('demo') === 'on' && { text: 'Demo' }]); debug(cv, T); cv.scroll = false; return ui.image('MAIN_GFX', cv); }
             const moved = advance(dt); moving = moved; const C = v.night ? LOOK.night : LOOK.day; let redraw = changed || moved || tick; tick = false;
             if (!broken) { const p = guard('the car', () => picture(t)); place(); tidy(t); if (failed['the car'] >= 5) { broken = true; redraw = true; log.error('pictures off'); } redraw = redraw || !!p; }
             if (cv.place !== pl) redraw = true; if (!redraw) return undefined; if (changed) rev++; changed = false; pl = cv.place;
-            cv.clear(C.back); G.frame(cv, T, ['Car', 'Debug'], 0, [settings.get('demo') === 'on' && { text: 'Demo' }]);
+            cv.clear(C.back); G.frame(cv, T, ['Car', 'Debug', 'Signals'], 0, [settings.get('demo') === 'on' && { text: 'Demo' }]);
             if (!(pl && pl.full)) { cv.text(note ? note.h : 'My G30', 60, 120, 40, C.ink, { font: 'bold' }); cv.text('The car needs the GPU renderer and the full-screen layout.', 60, 170, 26, C.soft, { font: 'label' }); return ui.image('MAIN_GFX', cv); }
             if (!sr || sr.w !== pl.w || sr.h !== pl.h) sr = new Recorder(pl.w, pl.h); sr.reset(); sr.fillRect(0, 80, pl.w, pl.h - 80, C.back); sr.fillRect(0, 80, COLUMN - pl.x, pl.h - 80, '#000000');   // (BMW's back column shows through the top of this; black as it is, down to the bottom)
             let away = false;
