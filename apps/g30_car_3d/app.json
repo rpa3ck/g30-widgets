@@ -1,0 +1,233 @@
+{
+  "id": "g30_car_3d",
+  "title": "My G30",
+  "description": "The car in 3D with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts. Prototype, not tried on a car.",
+  "version": "0.1.0",
+  "vendor": "custom",
+  "loggingId": "OAB9",
+  "mguHmi": [
+    "ID7"
+  ],
+  "requires": {
+    "idrive7-renderd": "2.1.15"
+  },
+  "signals": {
+    "de.bmw.body.DoorsWindowsRoofMirrors": {
+      "_optional": "the doors, bonnet and boot",
+      "CentralLockingSystemAndPanelStatus": "s"
+    },
+    "de.bmw.body.Light": {
+      "_optional": "the indicators and brake lights",
+      "StatusFunctionsIndicators": "s",
+      "LampExterior": "s"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle2": {
+      "statusLightStatus": "rs",
+      "statusCarSpeed2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleCondition": {
+      "_optional": "the car locked and left: the widget then stops drawing",
+      "VehicleCondition": "s",
+      "vehicleConditionNoCrc": "s"
+    },
+    "de.bmw.infotainment.lsc.LSCDataSink": {
+      "_optional": "the windows (or from A4A)",
+      "positionWindowRegulatorDRD": "s",
+      "positionWindowRegulatorPSD": "s",
+      "positionWindowRegulatorDRDR": "s",
+      "positionWindowRegulatorPSDR": "s"
+    },
+    "de.bmw.infotainment.vehicle.A4A": {
+      "_optional": "the windows (or from LSCDataSink)",
+      "statusA4AWindowRegulatorDRD": "rs",
+      "statusA4AWindowRegulatorPSD": "rs",
+      "statusA4AWindowRegulatorDRDR": "rs",
+      "statusA4AWindowRegulatorPSDR": "rs"
+    },
+    "de.bmw.infotainment.navigation.guiding.Guidance": {
+      "_optional": "the road name",
+      "_instances": "Main_Instance",
+      "currentRoad": "rs"
+    },
+    "de.bmw.infotainment.navigation.navigationstatus.NavigationStatus": {
+      "_optional": "the street and town",
+      "currentLocation": "rs"
+    },
+    "de.bmw.infotainment.vehicle.CDS": {
+      "_optional": "engine, oil and 12 V battery",
+      "statusEngineSpeed2": "rs",
+      "statusEngineTemperature": "rs",
+      "statusBattery2": "rs"
+    },
+    "de.bmw.infrastructure.VehicleInformation": {
+      "_optional": "the gear",
+      "statusGearboxDrive": "s",
+      "DataPowerTrain2": "s"
+    },
+    "de.bmw.powertrain.Powertrain": {
+      "_optional": "S and M next to the gear",
+      "dataDisplayGearboxSecure": "s"
+    },
+    "de.bmw.infotainment.KombiIF": {
+      "_optional": "range, fuel and trip",
+      "statusRangeTankStatus": "rs",
+      "statusBordcomputerTravelData": "rs",
+      "displayRangeElectricVehicle": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.Efficiencytainment2": {
+      "_optional": "electric power and regen, charge",
+      "statusPowerRelativHybrid": "rs",
+      "statusChargeOfBatteryHybrid": "rs"
+    },
+    "de.bmw.infotainment.vehicle.TPMS": {
+      "_optional": "tyre pressures",
+      "statusTyrePressure": "rs",
+      "statusTargetTyrePressure": "rs"
+    },
+    "de.bmw.infrastructure.EnvironmentalInformation": {
+      "_optional": "the outside temperature",
+      "ExteriorTemperature": "s"
+    },
+    "de.bmw.infotainment.vehicle.Vehicle": {
+      "_optional": "day and night colours",
+      "statusDayNightChangeOver": "rs"
+    }
+  },
+  "screens": [
+    {
+      "name": "MAIN",
+      "kind": "canvas",
+      "title": "My G30",
+      "buttons": [
+        [
+          "BTN_PAGE",
+          "Next page"
+        ],
+        [
+          "BTN_SETTINGS",
+          "Settings"
+        ]
+      ]
+    }
+  ],
+  "config": {
+    "comment": "chargeFactor: statusChargeOfBatteryHybrid x this = charge in %; null = its scale is not known yet, so it is not shown.",
+    "fields": {
+      "bonnet": "statusContactBonnet",
+      "boot": "statusContactBootLid"
+    },
+    "chargeFactor": null
+  },
+  "settings": [
+    {
+      "key": "animation",
+      "label": "Driving animation",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "look",
+      "label": "Look",
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        [
+          "auto",
+          "As the car"
+        ],
+        [
+          "day",
+          "Day"
+        ],
+        [
+          "night",
+          "Night"
+        ]
+      ]
+    },
+    {
+      "key": "wheel",
+      "label": "Steering wheel",
+      "type": "choice",
+      "default": "left",
+      "options": [
+        [
+          "left",
+          "Left"
+        ],
+        [
+          "right",
+          "Right"
+        ]
+      ]
+    },
+    {
+      "key": "demoState",
+      "label": "Demo shows",
+      "type": "choice",
+      "default": "cycle",
+      "options": [
+        [
+          "cycle",
+          "All in turn"
+        ],
+        [
+          "parked",
+          "Parked"
+        ],
+        [
+          "door",
+          "Door open"
+        ],
+        [
+          "all",
+          "All open"
+        ],
+        [
+          "electric",
+          "Electric"
+        ],
+        [
+          "regen",
+          "Regen"
+        ],
+        [
+          "sport",
+          "Engine cold, M3"
+        ],
+        [
+          "reverse",
+          "Reversing"
+        ],
+        [
+          "night",
+          "Night, braking"
+        ],
+        [
+          "nodata",
+          "No data"
+        ],
+        [
+          "junk",
+          "Nonsense"
+        ]
+      ]
+    },
+    {
+      "key": "demo",
+      "label": "Demo data",
+      "type": "choice",
+      "default": "off",
+      "options": [
+        [
+          "off",
+          "Never"
+        ],
+        [
+          "on",
+          "Always"
+        ]
+      ]
+    }
+  ]
+}

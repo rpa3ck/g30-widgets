@@ -1,0 +1,56 @@
+'use strict';
+/** read.js - the car's signals -> raw state for clean.js, which checks every value. Scalings as in idrive7-apps (kit/runtime/car.js). */
+const S = require('./signals3d');
+const V2 = 'de.bmw.infotainment.vehicle.Vehicle2', CDS = 'de.bmw.infotainment.vehicle.CDS';
+const { conditionOf } = require('./kit/condition');
+const n = (v, k) => (v && typeof v[k] === 'number' ? v[k] : null), lin = (x, f, o, bad) => (x === null || x >= bad ? null : x * f + o);
+const STAGE = { P: 'P', R: 'R', N: 'N', D: 'D', 1: 'P', 2: 'R', 3: 'N', 4: 'D' };
+/** g1..g10 by name, 3..12 by number -> 1..; anything else null */
+const step = (x) => { const m = /^G(\d+)$/.exec(String(x)); return m ? Number(m[1]) : typeof x === 'number' && x >= 3 && x <= 12 ? x - 2 : null; };
+const first = (v, key, deep) => { if (!v || typeof v !== 'object' || deep > 3) return null; if (!Array.isArray(v) && typeof v[key] === 'number') return v; for (const x of Array.isArray(v) ? v : Object.keys(v).map((k) => v[k])) { const r = first(x, key, (deep || 0) + 1); if (r) return r; } return null; };
+
+/** read(ctx, changed) -> { s, parts(), lamps, raw, asleep() } */
+function read(ctx, changed) {
+    const cfg = ctx.spec.config || {}, log = ctx.log, s = { tyres: {}, want: {}, trip: {} }, lamps = { turn: null, high: null, head: null, brake: null }, raw = {}, wins = {};
+    let doors = null, cond, road = '', at = { street: '', city: '' };
+    const right = () => ctx.settings.get('wheel') === 'right';
+    const listen = (iface, fields, secret, instance) => {
+        const h = {};
+        Object.keys(fields).forEach((f) => {
+            raw[f] = {};
+            h[f] = (v) => {
+                const r = raw[f]; r.t = Date.now();
+                try { r.s = secret ? 'received, not shown' : JSON.stringify(v, (k, x) => (/^(crc|aliv)/i.test(k) ? undefined : x)) || '--'; } catch (e) { r.s = 'not readable'; }
+                try { fields[f](v); } catch (e) { r.s = 'not readable'; log.warn(f + ' not readable'); }
+                changed();
+            };
+        });
+        const bad = (e) => log.warn(iface.split('.').pop() + ': ' + e);
+        try { Promise.resolve(ctx.signals.watch(iface, instance || '1', h, log)).then((w) => { if (w && w.error) bad(w.error); }, bad); } catch (e) { bad(e); }
+    };
+    listen('de.bmw.infotainment.navigation.guiding.Guidance', { currentRoad: (v) => { road = S.road(v); } }, true, 'Main_Instance');
+    listen('de.bmw.infotainment.navigation.navigationstatus.NavigationStatus', { currentLocation: (v) => { at = S.address(v); } }, true);
+    listen('de.bmw.body.DoorsWindowsRoofMirrors', { CentralLockingSystemAndPanelStatus: (v) => { doors = v; } });
+    listen('de.bmw.body.Light', { StatusFunctionsIndicators: (v) => { lamps.turn = S.turn(v); },
+        LampExterior: (v) => { const b = v && v.controlFunctionBrakeLight; lamps.brake = b === 2 || b === 'ON_BL' ? true : b === 1 || b === 'OFF_BL' ? false : null; } });
+    listen(V2, { statusLightStatus: (v) => { lamps.high = S.high(v); lamps.head = S.head(v); }, statusCarSpeed2: (v) => { const k = lin(n(v, 'speedVehicleCentreOfGravity'), 0.015625, 0, 65535); s.speed = k === null ? null : k / 1.609344; } });
+    listen(CDS, { statusEngineSpeed2: (v) => { s.rpm = lin(n(v, 'actualValueRPMEngineCrankshaft'), 0.25, 0, 65535); }, statusEngineTemperature: (v) => { s.oil = lin(n(v, 'temperatureEngineOilDrive'), 1, -48, 255); }, statusBattery2: (v) => { s.v12 = n(v, 'conditionBatteryChargingCondition'); } });
+    listen('de.bmw.infrastructure.VehicleInformation', { statusGearboxDrive: (v) => { s.gear = (v && STAGE[v.statusActualStageDrive]) || null; s.step = v ? step(v.statusActualGearDrive) : null; }, DataPowerTrain2: () => {} });
+    listen('de.bmw.powertrain.Powertrain', { dataDisplayGearboxSecure: (v) => { const p = v && v.dummy2; s.mode = p === 1 || p === 'S_MINUS_PROGRAMM' ? 'S' : p === 2 || p === 'M_MINUS_PROGRAMM' ? 'M' : 'D'; } });
+    listen('de.bmw.infotainment.KombiIF', { statusRangeTankStatus: (v) => { const r = n(v, 'range'); s.range = r === null || r >= 4095 ? null : r / 1.609344; const f = n(v, 'fluidLevelFuelTank'); s.fuel = f === null || f >= 255 ? null : f; },
+        statusBordcomputerTravelData: (v) => { const h = n(v, 'rideDurationHours'), m = n(v, 'rideDurationMinutes'), w = n(v, 'wayPassed'); s.trip = { min: h === null || m === null || h > 99 || m > 59 ? null : h * 60 + m, mi: w === null || w >= 65535 ? null : w / 1.609344 }; }, displayRangeElectricVehicle: () => {} });
+    listen('de.bmw.infotainment.drivingexcitement.Efficiencytainment2', { statusPowerRelativHybrid: (v) => { const D = 'displayActualValuePowerRelativeDrivingElectric', R = 'displayActualValuePowerRelativeRecuperation', e = first(v, D) || first(v, R), d = e ? n(e, D) : null, r = e ? n(e, R) : null; s.power = (d === null && r === null) || d > 100 || r > 100 ? null : (d || 0) - (r || 0); },
+        statusChargeOfBatteryHybrid: (v) => { const c = first(v, 'displayChargingConditionHighVoltageStorage'); s.charge = c && cfg.chargeFactor ? c.displayChargingConditionHighVoltageStorage * cfg.chargeFactor : null; } });
+    // 0.1 a step in the car's own unit: bar, psi or kPa, told apart by size (as M Vitals of idrive7-apps does) -> psi
+    const tyre = (x) => { if (x === null || x <= 0 || x >= 65532) return null; const p = x * 0.1; return p >= 1 && p <= 5 ? p * 14.5038 : p >= 7 && p < 60 ? p : p >= 100 && p <= 600 ? p * 0.145038 : null; }, W = { fl: 'FLH', fr: 'FRH', rl: 'RLH', rr: 'RRH' };
+    listen('de.bmw.infotainment.vehicle.TPMS', { statusTyrePressure: (v) => { Object.keys(W).forEach((k) => { s.tyres[k] = tyre(n(v, 'actualValuePressureTyre' + W[k])); }); }, statusTargetTyrePressure: (v) => { Object.keys(W).forEach((k) => { s.want[k] = tyre(n(v, 'targetPressureTyre' + W[k])); }); } });
+    listen('de.bmw.infrastructure.EnvironmentalInformation', { ExteriorTemperature: (v) => { s.outside = lin(n(v, 'temperatureExterior'), 0.5, -40, 255); } });
+    const win = (pre) => S.WINDOWS.reduce((h, w) => { h[pre + w] = (v) => { const o = S.windowOpen(v, w); if (o !== null) wins[w] = o; }; return h; }, {});
+    listen('de.bmw.infotainment.lsc.LSCDataSink', win('positionWindowRegulator')); listen('de.bmw.infotainment.vehicle.A4A', win('statusA4AWindowRegulator'));
+    const onCond = (v) => { const c = conditionOf(v && v.statusConditionVehicle); if (c !== undefined) cond = c; };
+    listen('de.bmw.infrastructure.VehicleCondition', { VehicleCondition: onCond, vehicleConditionNoCrc: onCond });
+    return { s, lamps, raw, dayNight: null, asleep: () => cond >= 1 && cond <= 3, listen,
+        state: () => Object.assign({}, s, { road: road || at.street, city: at.city }),
+        parts: () => { const p = S.panels(doors, cfg.fields, right()); Object.keys(wins).forEach((w) => { p[S.windowKey(w, right())] = wins[w]; }); return p; } };
+}
+module.exports = { read };
