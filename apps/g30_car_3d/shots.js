@@ -6,7 +6,7 @@
  */
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const { makePicture, dropPicture } = require('./kit/record');
-const KEEP = 12 << 20;                       // bytes of unpacked pictures at most; those not shown for longest go
+const KEEP = 6 << 20;                       // bytes of unpacked pictures at most; those not shown for longest go
 
 class Shots {
     constructor(dir, log, changed) {
@@ -26,7 +26,7 @@ class Shots {
         const id = look + '/turn/' + i, h = this.have.get(id); if (h && h.p) { h.used = ++this.clock; return h; } const z = this.packed && this.packed.look === look && this.packed.list[i]; if (!z) return null;
         const e = this.list[look].turn[i], d = zlib.inflateSync(z); if (d.length !== 768 + e.w * e.h * 2) throw new Error('size'); return this.add(id, e, d, () => this.pixels(d, e));
     }
-    /** reads the whole turn of this look, still packed (about 7 MB), off the main thread and one after the other; the other look's goes */
+    /** reads the whole turn of this look, still packed (about 10 MB), off the main thread and one after the other; the other look's goes */
     packs(look) {
         if (this.packed && this.packed.look === look) return; const P = this.packed = { look, list: [] }, all = this.list[look].turn;
         const one = (i) => { if (this.packed !== P || i >= all.length) return; const e = all[i], z = Buffer.allocUnsafe(e.n); fs.read(this.fd, z, 0, e.n, this.from + e.at, (err, got) => { if (!err && got === e.n) P.list[i] = z; one(i + 1); }); }; one(0);

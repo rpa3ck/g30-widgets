@@ -138,8 +138,8 @@ mgu.run({
             S.parts = Object.assign({}, now_); S.step = 0; S.over = []; S.mine = []; S.made = {}; S.spun = false; S.wheel = wheel;
             if (S.shot) {
                 if (S.kind === 'turn' && drag) shots.forget();      // (what the finger has already passed is not worth reading)
-                let h = (S.kind === 'turn' && drag && shots.now(S.look, S.i)) || shots.get(S.look, S.shot);
-                if (S.kind === 'turn') { const dir = goal.yaw > cam.yaw ? 1 : -1; for (let d = 1; d <= (drag ? 2 : 6); d++) shots.get(S.look, ['turn', (S.i + d * dir + TURN) % TURN], true);
+                let h = (S.kind === 'turn' && shots.now(S.look, S.i)) || shots.get(S.look, S.shot);
+                if (S.kind === 'turn') { const dir = goal.yaw > cam.yaw ? 1 : -1; for (let d = 1; d <= 2; d++) shots.get(S.look, ['turn', (S.i + d * dir + TURN) % TURN], true);
                     for (let d = 1; !h && d <= 6; d++) [d, -d].forEach((o) => { const i = (S.i + o + TURN) % TURN, q = !h && shots.have.get(S.look + '/turn/' + i); if (q && q.p) { h = q; S.cam.yaw += o * STEP; S.near = true; S.key += 'near'; } }); }      // the nearest one that is here, for now
                 if (!h) { if (!missing) missing = t; if (t - missing > 2500) { log.warn('pictures are not readable: drawing the car here'); shots = null; missing = 0; } return false; }
                 missing = 0; S.pic = { p: h.p, box: h.box }; return true;
@@ -188,17 +188,18 @@ mgu.run({
             if (broken) return false; let fresh = false; const W = wanted(); if (shots && !v.driving) shots.packs(W.look);
             if (!cur || W.key !== cur.key) {
                 if (develop(W, t) && !(cur && cur.key === W.key)) {
-                    const same = cur && !shifting && (cur.kind === 'live' || cur.kind === 'turn' || cur.look !== W.look); gone(old, W.base); old = same ? cur : null; if (same) fadeAt = t; else if (W.base !== cur) { if (cur && W.base && cur.base === W.base) cur.base = null; gone(cur); }      // at rest the sharp picture comes over the quick one
+                    const still = cur && Math.abs(((cur.cam.yaw - W.cam.yaw) % 360 + 540) % 360 - 180) < 0.2 && Math.abs(cur.cam.pitch - W.cam.pitch) < 0.2 && Math.abs(cur.cam.dist - W.cam.dist) < 0.02 && Math.abs(cur.cam.shift - W.cam.shift) < 0.001, same = still && !shifting && (cur.kind === 'live' || cur.kind === 'turn' || cur.look !== W.look);      // (two directions faded into each other look like a ghost)
+                                    gone(old, W.base); old = same ? cur : null; if (same) fadeAt = t; else if (W.base !== cur) { if (cur && W.base && cur.base === W.base) cur.base = null; gone(cur); }      // at rest the sharp picture comes over the quick one
                     cur = W; fresh = true; shown++; quiet = t; if (W.name) patches.ahead = W;
                 }
             }
             clear(); if (!cur) return false; if (old && t - fadeAt > FADE) { gone(old); old = null; fresh = true; } if (old || shifting) { quiet = t; fresh = true; }
             const S = cur; if (!(S.kind === 'turn' && shifting) && !(S.moving && shifting)) fresh = patches(S, t) || fresh;
-            if (!preparing && t - quiet > 120 && !S.name && S.step < ALL && W.key === S.key) {                     // no ready-made sharp picture of this: made here
+            if (!preparing && t - quiet > 120 && !S.name && S.kind !== 'turn' && S.step < ALL && W.key === S.key) {                     // no ready-made sharp picture of this: made here
                 const t0 = mono(), B = S.sharp || (ready(S), car.bounds(AREA)); S.sharp = B; ready(S); car.band(B, S.step++); const n = S.step / BANDS;
                 if (n === 2 && S.kind === 'live' || n === PASSES) { const px = make(car.mean(B.w, B.h, n), B.w, B.h, B); drop(S.pic); S.pic = px; gone(S.base); S.base = null; S.mid = null; fresh = true; } const ms = mono() - t0; band = band ? band * 0.8 + ms * 0.2 : ms;
             } else if (shots && t - quiet > 400 && patches.ahead && !shots.queue.length) {           // what comes next, read while nothing moves: the wheels and lamps of this view, some of the turn to both sides
-                const A = patches.ahead, ask = (k) => shots.get(A.look, k, true), P = shots.entry(A.look, ['patch', A.name]) || {}; patches.ahead = null; Object.keys(P).forEach((kind) => Object.keys(P[kind]).forEach((s) => Object.keys(P[kind][s]).forEach((key) => ask(['patch', A.name, kind, s, key])))); if (!v.driving) for (let i = 0; i < 30; i++) ask(['turn', i % 2 ? TURN - (i + 1) / 2 : i / 2]);
+                const A = patches.ahead, ask = (k) => shots.get(A.look, k, true), P = shots.entry(A.look, ['patch', A.name]) || {}; patches.ahead = null; Object.keys(P).forEach((kind) => Object.keys(P[kind]).forEach((s) => Object.keys(P[kind][s]).forEach((key) => ask(['patch', A.name, kind, s, key]))));      // (the turn itself needs no reading ahead: shots.now())
             }
             return fresh;
         }
@@ -207,7 +208,7 @@ mgu.run({
         let sweep = null; try { require('v8').setFlagsFromString('--expose_gc'); sweep = require('vm').runInNewContext('gc'); } catch (e) { sweep = null; }
         let tidied = 0;
         function tidy(t) { if (typeof sweep !== 'function' || shown - tidied < 8 || shifting || spin || old || t - quiet < 1500 || settling() || (shots && (shots.busy || shots.queue.length))) return; tidied = shown; const t0 = mono(); guard('tidy', () => sweep()); tidyMs = mono() - t0; if (shots && shots.keep > 4e6 && process.memoryUsage().rss > 165 * 1048576) { shots.keep = 4e6; shots.trim(); } }      // (the limit is 192 MB)
-        const settling = () => !!(cur && !cur.name && cur.step < ALL);
+        const settling = () => !!(cur && !cur.name && cur.kind !== 'turn' && cur.step < ALL);      // (the turn's pictures are as sharp as it gets)
 
         /* ---- drawing ---- */
         let sr = null, pl = null; const hits = [];
@@ -320,7 +321,7 @@ mgu.run({
             if (phase === 1) { if (y < 80) return false; drag = { x, y, x0: x, y0: y, moved: false }; return true; }
             if (!drag) return false;
             if (Math.hypot(x - drag.x0, y - drag.y0) > 14) drag.moved = true;
-            if (drag.moved && !v.driving) { if (!drag.way) { drag.way = Math.abs(y - drag.y0) > Math.abs(x - drag.x0) * 1.2 ? 'tilt' : 'turn'; if (drag.way === 'turn') level_(); } goal.yaw -= (x - drag.x) * 0.22; if (drag.way === 'tilt' || !closed() || !shots) goal.pitch = Math.min(80, Math.max(4, goal.pitch + (y - drag.y) * 0.15)); hand = mono(); view = ''; }
+            if (drag.moved && !v.driving) { if (!drag.way) { drag.way = Math.abs(y - drag.y0) > Math.abs(x - drag.x0) * 2 ? 'tilt' : 'turn'; if (drag.way === 'turn') level_(); } goal.yaw -= (x - drag.x) * 0.22; if (drag.way === 'tilt' || !closed() || !shots) goal.pitch = Math.min(80, Math.max(4, goal.pitch + (y - drag.y) * 0.15)); hand = mono(); view = ''; }
             drag.x = x; drag.y = y; changed = true;
             if (phase === 3) { if (drag.way === 'turn') goal.yaw = grid(goal.yaw); if (!drag.moved) { const h = hits.find((q) => x >= q[0] && x < q[0] + q[2] && y >= q[1] && y < q[1] + q[3]); if (h) h[4](); } drag = null; } return true;
         }));
