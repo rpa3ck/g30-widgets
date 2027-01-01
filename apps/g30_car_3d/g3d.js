@@ -40,7 +40,7 @@ class Car3D {
         for (let i = 0, p = 0; i < car.vertices; i++, p += 24) { const o = i * 9; V[o] = d.readFloatLE(p); V[o + 1] = d.readFloatLE(p + 4); V[o + 2] = d.readFloatLE(p + 8); V[o + 3] = d.readInt8(p + 12) / 127; V[o + 4] = d.readInt8(p + 13) / 127; V[o + 5] = d.readInt8(p + 14) / 127; V[o + 6] = d[p + 15] / 255; V[o + 7] = d.readFloatLE(p + 16); V[o + 8] = d.readFloatLE(p + 20); }
         this.D = new Int32Array(mem, x.p_draws(), car.draws.length * 18); this.DF = new Float32Array(mem, x.p_draws(), car.draws.length * 18);
         car.draws.forEach((q, k) => {
-            const m = car.materials[q.mat], o = k * 18, clear = m.kind === 'glass' || m.kind.indexOf('lamp') === 0, last = k + 1 < car.draws.length ? car.draws[k + 1].v : car.vertices; q.m = m; q.clear = clear;
+            const m = car.materials[q.mat], o = k * 18, clear = m.kind === 'glass' || m.kind.indexOf('lamp') === 0, next = car.draws.slice(k + 1).find((o) => o.v > q.v), last = next ? next.v : car.vertices; q.m = m; q.clear = clear;
             for (let i = 0; i < q.n; i++) I[q.i + i] = q.v + d.readUInt16LE(car.vertices * 24 + (q.i + i) * 2);
             this.D.set([this.parts.indexOf(q.part), clear ? 2 : m.kind === 'paint' ? 1 : 0, q.v, last - q.v, q.i, q.n, m.tex, -1, q.shut === undefined || clear ? q.n : q.shut], o);
             this.DF.set([m.color[0], m.color[1], m.color[2], m.kind === 'paint' ? 0.32 : Math.max(0.06, m.rough), m.metal, 0, 0, 0, m.kind === 'glass' ? 0.42 : 0.08], o + 9);
@@ -70,9 +70,11 @@ class Car3D {
             this.keys[p] = key; this.at[p] = m; this.M.set(m, i * 12); this.CUT.set(win ? [car.belt[k][0], car.belt[k][1], slide] : [-9, 0, 0], i * 3); this.dirty[i] = 1;
         });
     }
-    /** l, r: [r, g, b] of each front lamp or null; tail: lit; brake: lit brighter */
+    /** l, r: [r, g, b] of each headlight's lenses or null (its glass shines a little with them); al, ar: of its L shapes, the
+     * indicators; tail: lit; brake: lit brighter */
     lamps(o) {
-        this.car.draws.forEach((q, k) => { const g = q.m.kind === 'lamp_l' ? o.l : q.m.kind === 'lamp_r' ? o.r : q.m.name === TAIL && (o.tail || o.brake) ? (o.brake ? [1.5, 0.03, 0.02] : [0.35, 0.01, 0.01]) : null; this.DF.set(g || [0, 0, 0], k * 18 + 14); });
+        const part = (c, f) => (c ? c.map((x) => x * f) : null);
+        this.car.draws.forEach((q, k) => { const i = q.m.kind, s = i.slice(-1), g = i === 'beam_l' || i === 'beam_r' ? part(o[s], 2.2) : i === 'drl_l' || i === 'drl_r' ? o['a' + s] : i === 'lamp_l' || i === 'lamp_r' ? part(o[s], 0.012) : q.m.name === TAIL && (o.tail || o.brake) ? (o.brake ? [1.5, 0.03, 0.02] : [0.35, 0.01, 0.01]) : null; this.DF.set(g || [0, 0, 0], k * 18 + 14); if (i.indexOf('drl_') === 0) this.DF.set(g ? [0, 0, 0] : q.m.color, k * 18 + 9); });      // (lit, the silver underneath is not seen)
     }
     view(yaw, pitch, dist, shift) {
         this.yaw = yaw; this.pitch = pitch; this.dist = dist; const ya = yaw * Math.PI / 180, pa = pitch * Math.PI / 180, T = [0, 0, 0.55], f = [-Math.cos(ya) * Math.cos(pa), -Math.sin(ya) * Math.cos(pa), -Math.sin(pa)], eye = T.map((v, i) => v - f[i] * dist), right = [-Math.sin(ya), Math.cos(ya), 0], up = [right[1] * f[2] - right[2] * f[1], right[2] * f[0] - right[0] * f[2], right[0] * f[1] - right[1] * f[0]];
@@ -118,19 +120,34 @@ class Car3D {
     /** the place on the screen that doors and windows pass through; steps: poses on their way, keys: which move (fl .. boot, wfl ..) */
     sweep(steps, keys, area) {
         const b = new Float32Array(this.x.memory.buffer, this.x.p_box(), 4), o = [1e9, 1e9, -1e9, -1e9], is = this.movers(keys);
-        steps.forEach((s) => { this.pose(s, 0); this.camera({ x: 0, y: 0 }, 1, 1); this.car.draws.forEach((q, k) => { if (!is(q.part)) return; this.x.bounds(k); if (!(b[2] > b[0])) return; o[0] = Math.min(o[0], b[0]); o[1] = Math.min(o[1], b[1]); o[2] = Math.max(o[2], b[2]); o[3] = Math.max(o[3], b[3]); }); });
+        steps.forEach((s) => { if (s) this.pose(s, 0); this.camera({ x: 0, y: 0 }, 1, 1); this.car.draws.forEach((q, k) => { if (!is(q.part)) return; this.x.bounds(k); if (!(b[2] > b[0])) return; o[0] = Math.min(o[0], b[0]); o[1] = Math.min(o[1], b[1]); o[2] = Math.max(o[2], b[2]); o[3] = Math.max(o[3], b[3]); }); });
         const x = Math.max(area.x, Math.floor((o[0] - 8) / 4) * 4), y = Math.max(area.y, Math.floor((o[1] - 8) / 4) * 4), w = Math.min(1024, area.x + area.w - x, Math.ceil((o[2] + 8 - x) / 4) * 4), h = Math.min(704, area.y + area.h - y, Math.ceil((o[3] + 8 - y) / 4) * 4); return w > 0 && h > 0 ? { x, y, w, h } : null;
     }
     movers(keys) { return (p) => keys.some((k) => (k[0] === 'w' ? p === k.slice(1) + '_win' : p.split('_')[0] === k)); }
-    /** quick() for a small place, where only the parts of keys move: id names the swing, so what is near is looked up once */
-    swing(box, w, h, samples, keys, id) {
-        if (this.listed !== id) { this.listed = ''; this.list(); const S = new Uint8Array(this.x.memory.buffer, this.x.p_spin(), this.parts.length), is = this.movers(keys); this.parts.forEach((p, i) => { S[i] = is(p) ? 1 : 0; }); this.aim(box, w, h); const n = this.x.narrow(w, h); this.x.list(n); this.tried = n; this.listed = id; }
-        return this.quick(box, w, h, samples, true);
+    /* a swing: of its place on the screen, what stands still is drawn once (behind(), a strip at a time -> plan.back) and then only the
+     * parts that move, each time, as a picture of their own to go over it (swing()). So there is time for the full size, the full light
+     * and four samples a pixel: it looks as it does at rest. pose(), view(), lamps() first. */
+    plan(box, keys) { const k = Math.min(1, Math.sqrt(this.x.still_max() / 4.1 / (box.w * box.h))), w = Math.floor(box.w * k), h = Math.floor(box.h * k); return { box, w, h, keys, step: 0, strips: 8, done: false, back: Buffer.alloc(w * h * 4), id: 'swing' + (this.plans = (this.plans || 0) + 1) }; }
+    only(P, which) {
+        const id = P.id + which; if (this.listed === id) return; this.listed = ''; this.list(); const S = new Uint8Array(this.x.memory.buffer, this.x.p_spin(), this.parts.length), is = this.movers(P.keys); this.parts.forEach((p, i) => { S[i] = is(p) ? 1 : 0; });
+        this.aim(P.box, P.w, P.h); this.x.list(this.x.narrow(P.w, P.h, which)); this.listed = id;
+    }
+    /** the next strip of what stands still; true when all is there. Something must be open a little, or what shows behind is left out */
+    behind(P) {
+        if (P.done) return true; this.only(P, 1); this.sortGlass(); const H = Math.ceil(P.h / P.strips), y = P.step * H, h = Math.min(H, P.h - y), x = this.x, k = P.box.h / P.h, glass = this.still(P.keys);
+        if (h > 0) { this.aim({ x: P.box.x, y: P.box.y + y * k, w: P.box.w, h: h * k }, P.w * 2, h * 2); x.render_quick(P.w * 2, h * 2, 0, 0, 1); x.still(y * 2 * P.w * 2, P.w * 2, h * 2); x.halve(P.w * 2, h * 2); P.back.set(this.out.subarray(0, P.w * h * 4), y * P.w * 4); } glass(); P.done = ++P.step >= P.strips; return P.done;
+    }
+    /** leaves the glass of the moving parts out of the next picture; call what it returns to have it back */
+    still(keys) { const is = this.movers(keys), n = this.car.draws.length, D = this.D, was = []; for (let k = 0; k < n; k++) { was.push(D[k * 18 + 7]); const d = D[k * 18 + 7]; if (d >= 0 && is(this.car.draws[d].part)) D[k * 18 + 7] = -1; } return () => was.forEach((d, k) => { D[k * 18 + 7] = d; }); }
+    /** the moving parts as they are now -> { px, w, h, box }, null when none shows */
+    swing(P) {
+        const b = this.sweep([null], P.keys, P.box); if (!b) return null; const k = P.w / P.box.w, x = Math.max(0, Math.floor((b.x - P.box.x) * k)), y = Math.max(0, Math.floor((b.y - P.box.y) * k)), w = Math.min(P.w - x, Math.ceil(b.w * k) + 1), h = Math.min(P.h - y, Math.ceil(b.h * k) + 1); if (!(w > 0 && h > 0)) return null;
+        this.only(P, 2); const box = { x: P.box.x + x / k, y: P.box.y + y / k, w: w / k, h: h / k }; this.aim(box, w * 2, h * 2); this.sortGlass(); this.x.still_at(x * 2, y * 2); this.x.render_quick(w * 2, h * 2, 0, 0, 2); this.x.halve(w * 2, h * 2); return { px: this.out.subarray(0, w * h * 4), w, h, box };
     }
     /** a picture for a moment (the view or a door moves): nearly the same look, several times quicker than render() */
-    quick(box, w, h, samples, listed) {
-        w |= 0; h |= 0; if (!(w > 0 && h > 0 && w * h <= this.maxPx)) throw new Error('picture size'); this.aim(box, w, h); this.sortGlass(); if (!listed) this.list(); const n = w * h, x = this.x;
-        if (!(samples > 1)) { x.render_quick(w, h, 0, 0); x.smooth(w, h); } else { x.acc_start(n); for (let i = 0; i < samples; i++) { const J = samples === 2 ? TWO[i] : JIT[i % 8]; x.render_quick(w, h, J[0], J[1]); x.acc_add(n); } x.acc_out(n, samples); }
+    quick(box, w, h, samples) {
+        w |= 0; h |= 0; if (!(w > 0 && h > 0 && w * h <= this.maxPx)) throw new Error('picture size'); this.aim(box, w, h); this.sortGlass(); this.list(); const n = w * h, x = this.x;
+        if (!(samples > 1)) { x.render_quick(w, h, 0, 0, 0); x.smooth(w, h); } else { x.acc_start(n); for (let i = 0; i < samples; i++) { const J = samples === 2 ? TWO[i] : JIT[i % 8]; x.render_quick(w, h, J[0], J[1], 0); x.acc_add(n); } x.acc_out(n, samples); }
         return this.out.subarray(0, n * 4);
     }
     /** was it in the picture just made? (something in front may hide all of it) */
@@ -151,7 +168,7 @@ class Car3D {
     /** still pictures, a band at a time so that no step takes long: band(box, step) for step 0 .. BANDS * passes - 1; then mean(w, h, passes) */
     band(box, step) {
         const k = step % BANDS, pass = (step - k) / BANDS, H = Math.ceil(box.h / BANDS), y = k * H, h = Math.min(H, box.h - y), x = this.x; if (step === 0) x.acc_start(box.w * box.h); if (h <= 0) return;
-        const part = { x: box.x, y: box.y + y, w: box.w, h }; this.aim(part, box.w, h); this.sortGlass(); this.list(); x.big(0); x.render_quick(box.w, h, JIT[pass % 8][0], JIT[pass % 8][1]); x.big(200); x.acc_add_at(y * box.w, box.w * h);
+        const part = { x: box.x, y: box.y + y, w: box.w, h }; this.aim(part, box.w, h); this.sortGlass(); this.list(); x.big(0); x.render_quick(box.w, h, JIT[pass % 8][0], JIT[pass % 8][1], 3); x.big(200); x.acc_add_at(y * box.w, box.w * h);
     }
     mean(w, h, k) { this.x.acc_out(w * h, k); return this.out.subarray(0, w * h * 4); }
     /** box: the part of the screen to draw; w x h: the picture's size for it; samples: 1 while moving, more when still */

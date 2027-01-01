@@ -77,6 +77,7 @@ mgu.run({
         function follow() {
             const on = opened(), key = on.join() + '|' + rolling() + '|' + v.low.join(); if (key === scene) return; scene = key;
             if (mono() - hand < 8000 && !v.driving) return;
+            if (on.length && !rolling() && onTable(goal) && !closed() && on.every((k) => Math.abs(((goal.yaw - SEE[k]) % 360 + 540) % 360 - 180) <= 56)) return;      // one more, or one less, and all that is open is in sight: the view stays
             view = ''; goal.shift = 0.1;                                  // (all at the height of the ready-made turn: the car turns on sharp pictures, then the part opens)
             if (!on.length && v.low.length && !rolling()) look({ fl: 150, fr: 30, rl: 206, rr: -26 }[v.low[0]], ...TABLE);
             else if (!on.length) { if (rolling()) look(250, 33, 13.6); else { view = 'Front'; look(...VIEWS.Front); } } else if (on.length === 1) look(SEE[on[0]], ...TABLE);
@@ -84,6 +85,7 @@ mgu.run({
         }
         const near = (o, k, to, dt, rate) => { const d = to - o[k]; if (Math.abs(d) < 0.002) { const c = o[k] !== to; o[k] = to; return c; } o[k] += d * (1 - Math.exp(-dt * rate)); return true; };
         const M = { bay: 1, power: 0, charge: 0, beam: 0 };
+        advance.n = 0; let preparing = false;
         /* how much of one processor core drawing may take, so the map, music and the rest of iDrive keep theirs: the setting "Processor use".
          * frame: ms between frames at least; share: after each frame a pause, so that drawing is this part of the time; move: the same for the second or so in which the view flies or a door swings; slow: ms a
          * moving picture may take before it is made smaller, quick: under this, larger again; best: the finest it gets (LEVELS). */
@@ -96,7 +98,7 @@ mgu.run({
             let c = false, r = false; const byHand = !!drag || mono() - hand < 600, table = !!shots && onTable(cam) && onTable(goal) && closed(), rate = byHand ? 16 : table ? 5 : 3.6, away = Object.keys(SNAP).some((k) => cam[k] !== goal[k]);
             // one after the other: closed, the view goes first and then things open; to a closed car's view only once all is closed
             const first = !byHand && away && closed(), last = !byHand && away && !closed() && !opened().length;
-            if (!first) Object.keys(now_).forEach((k) => { const to = v.parts[k] || 0; if (now_[k] !== to) { now_[k] = now_[k] < to ? Math.min(to, now_[k] + dt / 0.9) : Math.max(to, now_[k] - dt / 0.7); c = true; } });
+            preparing = false; if (first) { if (onTable(cam) && onTable(goal) && ++advance.n % 2) ready_(goal); } else if (!(away && !last) && !ready_(cam)) preparing = true; else Object.keys(now_).forEach((k) => { const to = v.parts[k] || 0; if (now_[k] !== to) { now_[k] = now_[k] < to ? Math.min(to, now_[k] + dt / 0.9) : Math.max(to, now_[k] - dt / 0.7); c = true; } });
             if (!last) Object.keys(SNAP).forEach((k) => { if (cam[k] === goal[k]) return; const d = goal[k] - cam[k], go = k === 'yaw' && table ? Math.max(Math.abs(d) * (1 - Math.exp(-dt * rate)), dt * 45) : 0; if (go) cam.yaw += Math.sign(d) * Math.min(Math.abs(d), go); else near(cam, k, goal[k], dt, rate); if (Math.abs(cam[k] - goal[k]) < (go ? STEP / 2 : SNAP[k])) cam[k] = goal[k]; c = true; });      // (never slower than the pictures change)
             r = near(M, 'bay', rolling() ? 0 : 1, dt, 5) || r; r = near(M, 'power', rolling() && v.power !== null ? v.power / 100 : 0, dt, 6) || r; r = near(M, 'charge', v.charge === null ? 0 : v.charge / 100, dt, 3) || r;
             r = near(M, 'beam', v.lamps && v.lamps.high ? 1 : v.lamps && v.lamps.head ? 0.6 : 0, dt, 8) || r;
@@ -108,8 +110,8 @@ mgu.run({
          * here as it moves (the view flying, doors and windows), quickly at first and sharpened band by band when it rests. Lamps and wheels that differ from it are small pictures on top, kept.
          * A scene: { key, kind, name, look, cam, pic: { p, box }, own, step, over } ---- */
         const AREA = { x: 370, y: 80, w: 1550, h: 640 }, PASSES = 8, ALL = PASSES * BANDS, LEVELS = [[1, 3], [1, 2], [1, 1], [0.75, 1], [0.55, 1]], pool = [], FADE = 180;      // LEVELS: [size, passes] while moving, best first
-        const STILLS = Object.assign({ Drive: [250, 33, 13.6] }, VIEWS), AMBER = [1.2, 0.09, 0], white = (k) => (k ? [k * 2.4, k * 2.7, k * 3.1] : null), base = (look) => (look === 'night' ? 0.5 : 0);      // base: how bright the lamps are in the pictures
-        let level = 3, cur = null, old = null, fadeAt = -1e9, cost = 0, band = 0, broken = !car, shown = 0, missing = 0, quiet = 0, swingMs = 0, tidyMs = 0;
+        const STILLS = Object.assign({ Drive: [250, 33, 13.6] }, VIEWS, Object.keys(SEE).reduce((o, k) => { o[k] = [SEE[k]].concat(TABLE); return o; }, {})), AMBER = [1.2, 0.09, 0], white = (k) => (k ? [k * 2.4, k * 2.7, k * 3.1] : null), base = (look) => (look === 'night' ? 0.5 : 0);      // base: how bright the lamps are in the pictures
+        let level = 3, cur = null, old = null, fadeAt = -1e9, cost = 0, band = 0, broken = !car, shown = 0, missing = 0, quiet = 0, swingMs = 0, tidyMs = 0, rough = 0;
         function make(px, w, h, box) {
             const n = px.length; let b = pool.filter((q) => !q.used && q.b.length >= n && q.b.length <= n * 2).sort((q, o) => q.b.length - o.b.length)[0];      // (used again and again: new ones would pile up)
             if (!b) { b = { b: Buffer.allocUnsafe(Math.ceil(n * 1.15 / 65536) * 65536) }; if (n < 65536) b.b = Buffer.allocUnsafe(n); pool.push(b); for (let i = 0; i < pool.length && pool.filter((q) => !q.used).length > 4; i++) if (!pool[i].used && pool[i] !== b) pool.splice(i--, 1); }
@@ -123,7 +125,7 @@ mgu.run({
         /** which scene belongs on the screen now */
         function wanted() {
             const look = v.night ? 'night' : 'day', shut = closed(), c = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, shift: cam.shift };
-            if (shots && shifting && goal.shift === 0.1 && !opened().length) { const name = Object.keys(STILLS).find((n) => STILLS[n][1] === goal.pitch && STILLS[n][2] === goal.dist && Math.abs(((goal.yaw - STILLS[n][0]) % 360 + 540) % 360 - 180) < 0.05); if (name) shots.get(look, ['still', name], true); }      // where the flight ends
+            if (shots && shifting && goal.shift === 0.1 && (shut || !opened().length)) { const name = Object.keys(STILLS).find((n) => STILLS[n][1] === goal.pitch && STILLS[n][2] === goal.dist && Math.abs(((goal.yaw - STILLS[n][0]) % 360 + 540) % 360 - 180) < 0.05); if (name) shots.get(look, ['still', name], true); }      // where the flight ends
             if (shots && shut && cam.shift === 0.1) {
                 const name = cam.yaw === goal.yaw && Object.keys(STILLS).find((n) => { const q = STILLS[n]; return q[1] === cam.pitch && q[2] === cam.dist && Math.abs(((cam.yaw - q[0]) % 360 + 540) % 360 - 180) < 0.05; });
                 if (name) return { key: look + name, kind: 'still', name, look, cam: c, shot: ['still', name] };
@@ -144,21 +146,31 @@ mgu.run({
             // the view rests and a door or window moves: only its place is drawn anew, over the picture from before it moved (S.base)
             const B = cur && (cur.base || cur), still = B && B.look === S.look && ['yaw', 'pitch', 'dist', 'shift'].every((k) => B.cam[k] === S.cam[k]);
             if (shifting && still && !B.near) {
-                const keys = Object.keys(now_).filter((k) => now_[k] !== B.parts[k] || (v.parts[k] || 0) !== B.parts[k]), id = 'swing' + B.key + keys.join() + keys.map((k) => v.parts[k] || 0).join();
-                ready(S); let box = cur.base && cur.id === id ? cur.pic.box : null;
-                if (!box) { const steps = [0, 0.25, 0.5, 0.75, 1].map((f) => Object.assign({}, now_, keys.reduce((o, k) => { const q = [B.parts[k], now_[k], v.parts[k] || 0], lo = Math.min(...q), hi = Math.max(...q); o[k] = lo + (hi - lo) * f; return o; }, {}))); box = car.sweep(steps, keys, AREA); ready(S); }
-                if (box) { const t0 = mono(), L = LEVELS[Math.max(2, Math.min(level, 3))], w = Math.round(box.w * L[0]), h = Math.round(box.h * L[0]); S.pic = make(car.swing(box, w, h, 1, keys, id), w, h, box); S.base = B; S.id = id; S.moving = true; swingMs = swingMs ? swingMs * 0.7 + (mono() - t0) * 0.3 : mono() - t0; return true; }
+                const keys = Object.keys(now_).filter((k) => now_[k] !== B.parts[k] || (v.parts[k] || 0) !== B.parts[k]);
+                if (plan && plan.key === planKey(S.cam, S.look, keys) && plan.done) { const t0 = mono(); ready(S); const q = car.swing(plan); if (!plan.pic) { plan.pic = make(plan.back, plan.w, plan.h, plan.box); plan.back = null; } S.pic = q ? make(q.px, q.w, q.h, q.box) : null; S.mid = plan.pic; S.base = B; S.moving = true; swingMs = swingMs ? swingMs * 0.7 + (mono() - t0) * 0.3 : mono() - t0; return true; }
             }
+            if (shifting) rough++;
             const L = LEVELS[shifting ? level : Math.min(level, 2)], t0 = mono(); ready(S); const box = car.bounds(AREA), w = Math.round(box.w * L[0]), h = Math.round(box.h * L[0]);
             S.pic = make(car.quick(box, w, h, L[1]), w, h, box); S.moving = shifting; if (shifting) { const ms = mono() - t0; cost = cost ? cost * 0.7 + ms * 0.3 : ms; if (++develop.n % 6 === 0) { if (cost > use().slow && level < LEVELS.length - 1) { level++; cost = 0; } else if (cost < use().quick && level > use().best) { level--; cost = 0; } } }
             return true;
         }
         develop.n = 0;
+        /* what stands still behind the parts about to move, drawn once and a strip at a time: while the view still turns there */
+        let plan = null; const spent = [], clear = () => { for (let i = spent.length - 1; i >= 0; i--) if (!(cur && cur.mid === spent[i]) && !(old && old.mid === spent[i])) drop(spent.splice(i, 1)[0]); }; const planKey = (c, look, keys) => [look, ((c.yaw % 360) + 360).toFixed(1) % 360, c.pitch, c.dist, c.shift, keys.slice().sort().join(), Object.keys(now_).filter((k) => keys.indexOf(k) < 0).map((k) => now_[k]).join()].join('|');
+        function ready_(to) {
+            if (broken || !cur || drag) return true; const B = cur.base || cur, keys = Object.keys(now_).filter((k) => now_[k] !== (v.parts[k] || 0) || (now_[k] !== (B.parts || {})[k] && B.parts)); if (!keys.some((k) => now_[k] !== (v.parts[k] || 0))) return true;
+            const look = v.night ? 'night' : 'day', c = { yaw: to.yaw, pitch: to.pitch, dist: to.dist, shift: to.shift }, key = planKey(c, look, keys); if (plan && plan.key === key && plan.done) return true;
+            return guard('swing', () => {
+                const S = { look, cam: c, parts: Object.assign({}, now_), wheel }, at = (f) => keys.reduce((o, k) => { const q = [(B.parts || {})[k] || 0, now_[k], v.parts[k] || 0], lo = Math.min(...q); o[k] = lo + (Math.max(...q) - lo) * f; return o; }, Object.assign({}, now_)); ready(S);
+                if (!plan || plan.key !== key) { const box = car.sweep([0, 0.25, 0.5, 0.75, 1].map(at), keys, AREA); if (!box) return true; if (plan && plan.pic) spent.push(plan.pic); plan = car.plan(box, keys); plan.key = key; ready(S); }
+                car.pose(at(0.5), wheel); const done = car.behind(plan); return done;
+            }) !== false;
+        }
         /** lamps that are not as in the picture, and turning wheels: small pictures on top. true when they changed. (Drawing one uses the
          * same memory as band(): a sharper picture that was under way starts again.) */
         function patches(S, t) {
             const L = v.lamps || {}, k = L.high ? 1 : L.head ? 0.5 : 0, b = base(S.look), blink = Math.floor(t / 400) % 2 === 0, amber = (s) => blink && (L.turn === s || L.turn === 'both'), want = { turn: {}, brake: null, wheel: null }; if (spin) S.spun = true;
-            ['l', 'r'].forEach((s) => { const key = amber(s === 'l' ? 'left' : 'right') ? 'a' : 'w' + k; if (key !== 'w' + b) want.turn[s] = key; }); const tail = 'b' + (L.brake === true ? 1 : 0) + 't' + (k > 0 ? 1 : 0); if (tail !== 'b0t' + (b > 0 ? 1 : 0)) want.brake = tail;
+            ['l', 'r'].forEach((s) => { const key = (amber(s === 'l' ? 'left' : 'right') ? 'a' : '') + 'w' + k; if (key !== 'w' + b) want.turn[s] = key; }); const tail = 'b' + (L.brake === true ? 1 : 0) + 't' + (k > 0 ? 1 : 0); if (tail !== 'b0t' + (b > 0 ? 1 : 0)) want.brake = tail;
             if (S.spun) want.wheel = String(((Math.round(wheel / WHEEL) % 18) + 18) % 18);          // (a wheel looks the same every fifth of a turn)
             const over = [], ours = S.name && shots && shots.entry(S.look, ['patch', S.name]);
             ['wheel', 'turn', 'brake'].forEach((kind) => {
@@ -166,7 +178,7 @@ mgu.run({
                 if (ours && (ours[kind] || kind !== 'wheel')) { Object.keys(ours[kind] || {}).forEach((s) => { const key = keyOf(s); if (!key) return; const h = shots.get(S.look, ['patch', S.name, kind, s, key]), id = kind + s; if (h) S.made[id] = h; if (S.made[id]) over.push(S.made[id]); }); return; }
                 if (!S.made[kind]) { ready(S); if (!S.picks) { car.forget(); S.picks = true; } S.made[kind] = car.spots(S.base ? AREA : S.pic.box, kind).filter((s) => { car.render(s, s.w, s.h, 1); return car.seen(s); }); car.pick(S.made[kind]); S.made[kind].forEach((s) => { s.by = {}; s.side = s.draws.some((d) => car.car.draws[d].m.kind === 'lamp_l') ? 'l' : 'r'; }); }
                 S.made[kind].forEach((s) => { const key = keyOf(s.side); if (!key) return; if (!s.by[key]) {
-                    ready(S, kind === 'turn' ? { [s.side]: key === 'a' ? AMBER : white(k) } : kind === 'brake' ? { brake: L.brake === true, tail: k > 0 } : {}); if (kind === 'wheel') car.pose(S.parts, Number(key) * WHEEL); s.by[key] = make(car.spot(s, 4), s.w, s.h, s); S.mine.push(s.by[key]); if (S.step < ALL) S.step = 0; } over.push(s.by[key]); });
+                    ready(S, kind === 'turn' ? { [s.side]: white(k), ['a' + s.side]: key[0] === 'a' ? AMBER : null } : kind === 'brake' ? { brake: L.brake === true, tail: k > 0 } : {}); if (kind === 'wheel') car.pose(S.parts, Number(key) * WHEEL); s.by[key] = make(car.spot(s, 4), s.w, s.h, s); S.mine.push(s.by[key]); if (S.step < ALL) S.step = 0; } over.push(s.by[key]); });
             });
             const same = over.length === S.over.length && over.every((o, i) => o.p === S.over[i].p); S.over = over; return !same;
         }
@@ -175,15 +187,15 @@ mgu.run({
             if (broken) return false; let fresh = false; const W = wanted();
             if (!cur || W.key !== cur.key) {
                 if (develop(W, t) && !(cur && cur.key === W.key)) {
-                    const same = cur && !shifting && (cur.kind === 'live' || cur.look !== W.look); gone(old, W.base); old = same ? cur : null; if (same) fadeAt = t; else if (W.base !== cur) { if (cur && W.base && cur.base === W.base) cur.base = null; gone(cur); }      // at rest the sharp picture comes over the quick one
+                    const same = cur && !shifting && (cur.kind === 'live' || cur.kind === 'turn' || cur.look !== W.look); gone(old, W.base); old = same ? cur : null; if (same) fadeAt = t; else if (W.base !== cur) { if (cur && W.base && cur.base === W.base) cur.base = null; gone(cur); }      // at rest the sharp picture comes over the quick one
                     cur = W; fresh = true; shown++; quiet = t; if (W.name) patches.ahead = W;
                 }
             }
-            if (!cur) return false; if (old && t - fadeAt > FADE) { gone(old); old = null; fresh = true; } if (old || shifting) { quiet = t; fresh = true; }
+            clear(); if (!cur) return false; if (old && t - fadeAt > FADE) { gone(old); old = null; fresh = true; } if (old || shifting) { quiet = t; fresh = true; }
             const S = cur; if (!(S.kind === 'turn' && shifting) && !(S.moving && shifting)) fresh = patches(S, t) || fresh;
-            if (t - quiet > 120 && !S.name && S.step < ALL && W.key === S.key) {                     // no ready-made sharp picture of this: made here
+            if (!preparing && t - quiet > 120 && !S.name && S.step < ALL && W.key === S.key) {                     // no ready-made sharp picture of this: made here
                 const t0 = mono(), B = S.sharp || (ready(S), car.bounds(AREA)); S.sharp = B; ready(S); car.band(B, S.step++); const n = S.step / BANDS;
-                if (n === 2 && S.kind === 'live' || n === PASSES) { const px = make(car.mean(B.w, B.h, n), B.w, B.h, B); drop(S.pic); S.pic = px; gone(S.base); S.base = null; fresh = true; } const ms = mono() - t0; band = band ? band * 0.8 + ms * 0.2 : ms;
+                if (n === 2 && S.kind === 'live' || n === PASSES) { const px = make(car.mean(B.w, B.h, n), B.w, B.h, B); drop(S.pic); S.pic = px; gone(S.base); S.base = null; S.mid = null; fresh = true; } const ms = mono() - t0; band = band ? band * 0.8 + ms * 0.2 : ms;
             } else if (shots && t - quiet > 400 && patches.ahead && !shots.queue.length) {           // what comes next, read while nothing moves: the wheels and lamps of this view, some of the turn to both sides
                 const A = patches.ahead, ask = (k) => shots.get(A.look, k, true), P = shots.entry(A.look, ['patch', A.name]) || {}; patches.ahead = null; Object.keys(P).forEach((kind) => Object.keys(P[kind]).forEach((s) => Object.keys(P[kind][s]).forEach((key) => ask(['patch', A.name, kind, s, key])))); if (!v.driving) for (let i = 0; i < 30; i++) ask(['turn', i % 2 ? TURN - (i + 1) / 2 : i / 2]);
             }
@@ -247,14 +259,14 @@ mgu.run({
                 if (m === 'S') bar(C.m[2]); if (m === 'M') C.m.forEach(bar); if (m === 'S' || m === 'M') x += 24;
                 x += text(m, x, 564, 68, C.ink, { font: m === 'S' || m === 'M' ? 'bold' : 'label' }); if (v.shown[1]) text(v.shown[1], x + 4, 564, 68, C.ink);
             }
-            const f = [[val(v.charge), '%', 'Charge', v.charge !== null && v.charge < 15 ? C.warn : C.ink], [val(v.erange), 'mi', 'Electric range', C.ink]];
-            f.push(!v.driving ? [val(v.range), 'mi', 'Total range', C.ink] : v.cold ? [val(v.oil), '°C', 'Oil', C.warn] : [val(v.power === null ? null : Math.abs(v.power)), '%', v.power < 0 ? 'Regen' : 'Electric power', v.power < 0 ? C.regen : v.power > 0 ? C.gauge : C.ink]);
+            const f = [[val(v.charge), '%', 'Charge', v.charge !== null && v.charge < 15 ? C.warn : C.ink], [val(v.range === null ? null : v.range * 1.609344), 'km', 'Petrol range', C.ink]];      // (statusRangeTankStatus: the range that comes with the tank's level)
+            if (v.driving) f.push(v.cold ? [val(v.oil), '°C', 'Oil', C.warn] : [val(v.power === null ? null : Math.abs(v.power)), '%', v.power < 0 ? 'Regen' : 'Electric power', v.power < 0 ? C.regen : v.power > 0 ? C.gauge : C.ink]);
             let x = X; f.forEach((q) => { const w = text(q[0], x, 640, 46, q[3]); let e = w; if (q[0] !== '--') e += 6 + text(q[1], x + w + 6, 640, 25, C.soft); x += Math.max(e, text(q[2], x, 674, 24, C.soft)) + 40; });
         }
         function right(C, away) {
             const R = pl.w - 48, top = [v.locked === null ? '' : v.locked ? 'Locked' : 'Unlocked', v.outside === null ? '' : Math.round(v.outside) + ' °C outside' + (v.outside <= 3 ? ', ice possible' : '')].filter(Boolean);
             let y = 138; if (top.length) text(top.join('    '), R, y, 26, C.soft, { align: 'right' }); if (away) return;
-            const gal = (x) => (x / 3.785).toFixed(1), rows = (v.driving ? [['This drive', v.trip.mi, 'mi', (x) => x.toFixed(x < 100 ? 1 : 0)], ['Time', v.trip.min, 'min'], ['On electric', v.trip.ev, '%'], ['Average', v.trip.mpg, 'mpg'], ['Total range', v.range, 'mi']] : [['Fuel', v.fuel, 'gal', gal], ['12 V battery', v.v12, '%'], ['Cabin', v.cabin, '°C']]).filter((r) => r[1] !== null);
+            const gal = (x) => (x / 3.785).toFixed(1), rows = (v.driving ? [['This drive', v.trip.mi, 'mi', (x) => x.toFixed(x < 100 ? 1 : 0)], ['Time', v.trip.min, 'min'], ['On electric', v.trip.ev, '%'], ['Average', v.trip.mpg, 'mpg']] : [['Fuel', v.fuel, 'gal', gal], ['12 V battery', v.v12, '%'], ['Cabin', v.cabin, '°C']]).filter((r) => r[1] !== null);
             y = 150; rows.forEach((r) => { y += 54; text(r[0], R - 320, y, 26, C.soft); const w = text(r[2], R, y, 22, C.soft, { align: 'right' }); text(val(r[1], r[3]), R - w - 6, y, 30, C.ink, { align: 'right' }); });
         }
         function labels(C) {
@@ -281,12 +293,12 @@ mgu.run({
         }
         const pct = (x) => (x === null ? '--' : x.toFixed(0) + ' %');
         function debug(cv, C) {
-            cv.text('Version ' + ctx.spec.version + (broken ? '   3D off' : '   3D ' + Math.round(LEVELS[level][0] * 100) + ' % x ' + LEVELS[level][1] + ': ' + cost.toFixed(0) + ' ms, door ' + swingMs.toFixed(0) + ' ms; pictures ' + (shots ? shots.have.size + ' here, ' + Math.round(shots.bytes / 1048576) + ' MB' : 'off') + '; ' + Math.round(process.memoryUsage().rss / 1048576) + ' MB in all, tidy ' + tidyMs.toFixed(0) + ' ms; band ' + band.toFixed(0) + ' ms, frame ' + load.took.toFixed(0) + ' ms'), 24, 62, 17, C.text, { font: 'bold', literal: true });
+            cv.text('Version ' + ctx.spec.version + (broken ? '   3D off' : '   3D ' + Math.round(LEVELS[level][0] * 100) + ' % x ' + LEVELS[level][1] + ': ' + cost.toFixed(0) + ' ms, door ' + swingMs.toFixed(0) + ' ms, rough ' + rough + '; pictures ' + (shots ? shots.have.size + ' here, ' + Math.round(shots.bytes / 1048576) + ' MB' : 'off') + '; ' + Math.round(process.memoryUsage().rss / 1048576) + ' MB in all, tidy ' + tidyMs.toFixed(0) + ' ms; band ' + band.toFixed(0) + ' ms, frame ' + load.took.toFixed(0) + ' ms'), 24, 62, 17, C.text, { font: 'bold', literal: true });
             // the three levels side by side: what each really did; a tap chooses one
             Object.keys(USE).forEach((k, i) => { const U = USE[k], x = 24 + i * 518, on = use() === U, L = load.seen[U.name] || {}, say = (q) => (L[q] ? Math.round(L[q].fps) + ' fps, ' + Math.round(L[q].cpu) + ' %' : '--');
                 cv.roundRect(x, 74, 506, 54, 8, on ? G.withAlpha(C.accent, 0.35) : G.withAlpha(C.text, 0.08)); cv.text('Processor use: ' + U.name, x + 12, 95, 18, C.text, { font: 'bold', literal: true });
                 cv.text('Turning ' + say('turning') + '    Driving ' + say('driving') + '    Still ' + (L.still ? Math.round(L.still.cpu) + ' %' : '--'), x + 12, 118, 16, C.text, { font: 'label', literal: true }); cv.target(x, 74, 506, 54, () => { if (settings.set) settings.set('processor', k, 'user'); else settings.values.processor = k; changed = true; }, 'use-' + k, 8); });
-            Object.keys(input.raw).forEach((f, i) => { const r = input.raw[f], x = Math.floor(i / 18) * 800 + 24, yy = 148 + (i % 18) * 20.5; cv.text(f.slice(0, 34), x, yy, 15, r.s ? C.text : C.dim, { font: 'bold', literal: true }); cv.text((r.s || '--').slice(0, 74), x + 262, yy, 13, C.dim, { font: 'label', literal: true }); });
+            Object.keys(input.raw).forEach((f, i) => { const r = input.raw[f], x = Math.floor(i / 18) * 800 + 24, yy = 148 + (i % 18) * 20.5; cv.text(f.slice(0, 34), x, yy, 15, r.s ? C.text : C.dim, { font: 'bold', literal: true }); cv.text((r.s || (!r.w ? '--' : r.w.error ? 'cannot be asked' : r.w.available ? '-- (the car has it, but sends nothing)' : '-- (the car does not offer it now)')).slice(0, 74), x + 262, yy, 13, C.dim, { font: 'label', literal: true }); });
             problems.slice(-2).forEach((e, i) => cv.text(e.slice(0, 160), 24, 506 + i * 17, 14, C.warn, { font: 'label', literal: true }));
         }
 
@@ -318,7 +330,7 @@ mgu.run({
         ctx.loop('MAIN', 30, () => {
             const t = mono(); if (t < load.next - 4) return load.next - t; if (input.asleep()) { last = t; load.at = 0; return 250; }
             const done = guard('frame', frame), took = mono() - t, U = use(), wait = Math.max(U.frame - 1, took / (shifting && cur && cur.kind === 'live' ? U.move : U.share)); if (load.use !== U) { load.use = U; load.at = 0; cost = 0; level = Math.max(level, U.best); changed = true; } load.next = t + wait; if (shifting || spin) load.took = load.took * 0.9 + took * 0.1; measure(t, shifting ? 'turning' : spin ? 'driving' : 'still');
-            return Promise.resolve(done).then(() => (moving || spin || old || arrived || settling() ? Math.max(0, load.next - mono()) : 50));
+            return Promise.resolve(done).then(() => (moving || preparing || spin || old || arrived || settling() ? Math.max(0, load.next - mono()) : 50));
         });
         /** frames a second and how much of one processor core the app really takes, for each level and what it was doing; for Debug */
         function measure(t, kind) {
@@ -344,8 +356,8 @@ mgu.run({
             if (!sr || sr.w !== pl.w || sr.h !== pl.h) sr = new Recorder(pl.w, pl.h); sr.reset(); sr.fillRect(0, 80, pl.w, pl.h - 80, C.back); sr.fillRect(0, 80, COLUMN - pl.x, pl.h - 80, '#000000');   // (BMW's back column shows through the top of this; black as it is, down to the bottom)
             let away = false;
             const at = (cur ? cur.key : '') + v.night, put = (o) => sr.picture(o.p, o.box.x - pl.x, o.box.y - pl.y, o.box.w, o.box.h, 0), paint = (S) => {
-                if (S.base) { const c = S.pic.box, X = c.x - pl.x, Y = c.y - pl.y; [[0, 0, pl.w, Y], [0, Y + c.h, pl.w, pl.h - Y - c.h], [0, Y, X, c.h], [X + c.w, Y, pl.w - X - c.w, c.h]].forEach((q) => { if (!(q[2] > 0 && q[3] > 0)) return; sr.clip(q[0], q[1], q[2], q[3]); put(S.base.pic); S.base.over.forEach(put); }); sr.noclip(); }      // all but the place drawn anew
-                put(S.pic); S.over.forEach(put); };
+                if (S.base) { const c = S.mid.box, X = c.x - pl.x, Y = c.y - pl.y; [[0, 0, pl.w, Y], [0, Y + c.h, pl.w, pl.h - Y - c.h], [0, Y, X, c.h], [X + c.w, Y, pl.w - X - c.w, c.h]].forEach((q) => { if (!(q[2] > 0 && q[3] > 0)) return; sr.clip(q[0], q[1], q[2], q[3]); put(S.base.pic); S.base.over.forEach(put); }); sr.noclip(); put(S.mid); }      // all but the place drawn anew, what stands still there, and then what moves
+                if (S.pic) put(S.pic); S.over.forEach(put); };
             if (broken) text('The 3D car could not be shown. The rest still works.', 1060, 400, 28, C.soft, { align: 'center' });
             else if (cur) {
                 layer('floor', [at, M.beam.toFixed(2), M.bay.toFixed(2), M.charge.toFixed(3)].join(), () => ground(C)); guard('road', () => lanes(C)); if (old) { paint(old); sr.alpha(Math.min(1, (t - fadeAt) / FADE)); }

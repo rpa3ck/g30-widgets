@@ -20,22 +20,23 @@ function read(ctx, changed) {
     // the car names doors and windows by driver and passenger: which side the driver sits on is the setting, or what the car says, or config.driverRight
     let side = null; const steering = (v) => { const x = v && v.typeSteering; if (x === 1 || x === 'LINKSLENKER') side = 'left'; else if (x === 2 || x === 'RECHTSLENKER') side = 'right'; };
     const right = () => { const w = ctx.settings.get('wheel'); return (w === 'left' || w === 'right' ? w : side || (cfg.driverRight ? 'right' : 'left')) === 'right'; };
-    const listen = (iface, fields, secret, instance) => {
+    // secret: what came is never shown, only what secret(value) says about it; pollMs: also asked for that often, for what a car may not send by itself
+    const listen = (iface, fields, secret, instance, pollMs) => {
         const h = {};
         Object.keys(fields).forEach((f) => {
             raw[f] = {};
             h[f] = (v) => {
                 const r = raw[f]; r.t = Date.now();
-                try { r.s = secret ? 'received, not shown' : JSON.stringify(v, (k, x) => (/^(crc|aliv)/i.test(k) ? undefined : x)) || '--'; } catch (e) { r.s = 'not readable'; }
+                try { r.s = secret ? (typeof secret === 'function' ? secret(v) : 'received, not shown') : JSON.stringify(v, (k, x) => (/^(crc|aliv)/i.test(k) ? undefined : x)) || '--'; } catch (e) { r.s = 'not readable'; }
                 try { fields[f](v); } catch (e) { r.s = 'not readable'; log.warn(f + ' not readable'); }
                 changed();
             };
         });
         const bad = (e) => log.warn(iface.split('.').pop() + ': ' + e);
-        try { Promise.resolve(ctx.signals.watch(iface, instance || '1', h, log)).then((w) => { if (w && w.error) bad(w.error); }, bad); } catch (e) { bad(e); }
+        try { Promise.resolve(ctx.signals.watch(iface, instance || '1', h, log, pollMs ? { pollMs } : undefined)).then((w) => { Object.keys(fields).forEach((f) => { raw[f].w = w; }); if (w && w.error) bad(w.error); }, bad); } catch (e) { bad(e); }
     };
     listen('de.bmw.infotainment.navigation.guiding.Guidance', { currentRoad: (v) => { road = S.road(v); } }, true, 'Main_Instance');
-    listen('de.bmw.infotainment.navigation.navigationstatus.NavigationStatus', { currentLocation: (v) => { at = S.address(v); } }, true);
+    listen('de.bmw.infotainment.navigation.navigationstatus.NavigationStatus', { currentLocation: (v) => { at = S.address(v); } }, (v) => { const a = S.address(v); return 'received, not shown: town ' + (a.city ? 'yes' : 'no') + ', street ' + (a.street ? 'yes' : 'no'); }, '1', 30000);
     listen('de.bmw.body.DoorsWindowsRoofMirrors', { CentralLockingSystemAndPanelStatus: (v) => { doors = v; } });
     listen('de.bmw.body.Light', { StatusFunctionsIndicators: (v) => { lamps.turn = S.turn(v); },
         LampExterior: (v) => { const b = v && v.controlFunctionBrakeLight; lamps.brake = b === 2 || b === 'ON_BL' ? true : b === 1 || b === 'OFF_BL' ? false : null; } });
@@ -50,7 +51,7 @@ function read(ctx, changed) {
         statusChargeOfBatteryHybrid: (v) => { const c = first(v, 'displayChargingConditionHighVoltageStorage'); s.charge = c && cfg.chargeFactor ? c.displayChargingConditionHighVoltageStorage * cfg.chargeFactor : null; } });
     // 0.1 a step in the car's own unit: bar, psi or kPa, told apart by size (as M Vitals of idrive7-apps does) -> psi
     const tyre = (x) => { if (x === null || x <= 0 || x >= 65532) return null; const p = x * 0.1; return p >= 1 && p <= 5 ? p * 14.5038 : p >= 7 && p < 60 ? p : p >= 100 && p <= 600 ? p * 0.145038 : null; }, W = { fl: 'FLH', fr: 'FRH', rl: 'RLH', rr: 'RRH' };
-    listen('de.bmw.infotainment.vehicle.TPMS', { statusTyrePressure: (v) => { Object.keys(W).forEach((k) => { s.tyres[k] = tyre(n(v, 'actualValuePressureTyre' + W[k])); }); }, statusTargetTyrePressure: (v) => { Object.keys(W).forEach((k) => { s.want[k] = tyre(n(v, 'targetPressureTyre' + W[k])); }); } });
+    listen('de.bmw.infotainment.vehicle.TPMS', { statusTyrePressure: (v) => { Object.keys(W).forEach((k) => { s.tyres[k] = tyre(n(v, 'actualValuePressureTyre' + W[k])); }); }, statusTargetTyrePressure: (v) => { Object.keys(W).forEach((k) => { s.want[k] = tyre(n(v, 'targetPressureTyre' + W[k])); }); } }, false, '1', 60000);
     listen('de.bmw.infrastructure.EnvironmentalInformation', { ExteriorTemperature: (v) => { s.outside = lin(n(v, 'temperatureExterior'), 0.5, -40, 255); } });
     const win = (pre) => S.WINDOWS.reduce((h, w) => { h[pre + w] = (v) => { const o = S.windowOpen(v, w); if (o !== null) wins[w] = o; }; return h; }, {});
     listen('de.bmw.infotainment.lsc.LSCDataSink', Object.assign(win('positionWindowRegulator'), { displayConditionHybrid: () => {}, dataRangeDisplay: () => {} }));     // (the last two only for Debug: what they count in is not known yet)
