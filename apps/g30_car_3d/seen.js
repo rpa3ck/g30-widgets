@@ -12,7 +12,7 @@ const WANT = [
     ['de.bmw.chassis.VehicleModel', ['MileageVehicle']], [N + 'KombiIF', ['statusBordcomputerAverage', 'statusBordcomputerElectricData', 'statusConsumptionAverageElectricVehicle', 'statusActiveCCMessage', 'statusDrivingStyleDisplay']],
     [N + 'checkcontrol.CheckControlMaster', ['basicList']], [N + 'vehicle.CDS', ['statusHandBrake']], ['de.bmw.dass.BeltContactSeatOccupancy', ['StatusBeltContactSeatOccupying']],
     [N + 'drivingexcitement.Efficiencytainment2', ['statusOperatingModeHybrid', 'statusPowertrainHybrid', 'statusAnticipatedModeHybrid']], [N + 'lsc.LSCDataSink', ['displayChargingStatus', 'statusCharging', 'dataHighVoltageStorage', 'displayDataHighVoltageStorage']],
-    ['de.bmw.powertrain.Range', ['dataRangeDisplay']], [N + 'cbs.ConditionBasedServices', ['cBSList']], [NAV, ['nextDestinationInfo', 'currentLaneGuiding'], 'Main_Instance', true],
+    ['de.bmw.powertrain.Range', ['dataRangeDisplay']], [N + 'cbs.ConditionBasedServices', ['cBSList']], [N + 'vehicle.TPMS', ['statusTyresStatus', 'statusTyreState']], [NAV, ['nextDestinationInfo', 'currentLaneGuiding'], 'Main_Instance', true],
 ];
 const SKIP = /^(crc.*|alive?.*|length|counter|dataid)$/i, EVERY = 40, mono = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; };
 /** every number, word and yes or no in a value: path -> what; not too deep, not too many */

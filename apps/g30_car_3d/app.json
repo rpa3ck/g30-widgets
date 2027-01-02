@@ -2,7 +2,7 @@
   "id": "g30_car_3d",
   "title": "My G30",
   "description": "The car with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "maxDiskUsage": 104857600,
   "vendor": "custom",
   "loggingId": "OAB9",
@@ -103,7 +103,9 @@
     "de.bmw.infotainment.vehicle.TPMS": {
       "_optional": "tyre pressures",
       "statusTyrePressure": "rs",
-      "statusTargetTyrePressure": "rs"
+      "statusTargetTyrePressure": "rs",
+      "statusTyresStatus": "rs",
+      "statusTyreState": "rs"
     },
     "de.bmw.infrastructure.EnvironmentalInformation": {
       "_optional": "the outside temperature",

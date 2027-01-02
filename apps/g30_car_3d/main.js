@@ -75,7 +75,8 @@ mgu.run({
         // from far to near: the far doors, the body, the far lid, then these
         const NEAR = { FR: ['rr', 'fr', 'bonnet'], FL: ['rl', 'fl', 'bonnet'], RL: ['fl', 'rl', 'boot'], RR: ['fr', 'rr', 'boot'], DR: ['fl', 'rl', 'boot'] }, FAR = { FR: ['rl', 'fl'], FL: ['rr', 'fr'], RL: ['fr', 'rr'], RR: ['fl', 'rl'], DR: ['fr', 'rr'] }, LID = { FR: 'boot', FL: 'boot', RL: 'bonnet', RR: 'bonnet', DR: 'bonnet' };
         const cam = { yaw: 48, drive: false }, goal = { yaw: 48, drive: false }, now_ = {};
-        Object.keys(NAMES).forEach((k) => { now_[k] = 0; }); let drag = null, spin = false, shifting = '', hand = -1e9, settleAt = 0, wheel = 0, road = 0, scene = '', fade = null;
+        Object.keys(NAMES).forEach((k) => { now_[k] = 0; }); let drag = null, spin = false, shifting = '', hand = -1e9, settleAt = 0, wheel = 0, road = 0, scene = '', fade = null, glide = 0;      // glide: 0 turning at the parked height .. 1 the driving view
+        const DRIVE = [246, 14, 13.6, 1.5, 1076, 414], DRIVE_SIZE = (DRIVE[3] / DRIVE[2]) / (1 / 10.6);      // the driving view: direction, height, distance, zoom, middle; and how much larger the car is in it
         const nearest = (y) => { let b = null; Object.keys(YAW).forEach((k) => { const d = wrap180(YAW[k] - y); if (!b || Math.abs(d) < Math.abs(b.d)) b = { k, d }; }); return b.k; }, viewOf = (o) => (o.drive ? 'DR' : nearest(o.yaw));
         const look = (k) => { settleAt = 0; if (k === 'DR') { goal.drive = true; return; } goal.drive = false; goal.yaw = cam.yaw + wrap180(YAW[k] - cam.yaw); };
         /** how well view w shows part k: 1 as it should be seen, less where it is half hidden */
@@ -89,7 +90,7 @@ mgu.run({
             look(!goal.drive && sum(here) > sum(all[0]) - 0.12 * on.length ? here : all[0]);      // what is open is in sight: the view stays
         }
         follow.n = 0;
-        const near = (o, k, to, dt, rate) => { const d = to - o[k]; if (Math.abs(d) < 0.002) { const c = o[k] !== to; o[k] = to; return c; } o[k] += d * (1 - Math.exp(-dt * rate)); return true; };
+        const smooth = (x) => x * x * (3 - 2 * x), near = (o, k, to, dt, rate) => { const d = to - o[k]; if (Math.abs(d) < 0.002) { const c = o[k] !== to; o[k] = to; return c; } o[k] += d * (1 - Math.exp(-dt * rate)); return true; };
         const M = { bay: 1, power: 0, charge: 0, beam: 0 };
         /* how much of one processor core drawing may take, so the map, music and the rest of iDrive keep theirs: the setting "Processor use".
          * frame: ms between frames at least; share: after each frame a pause, so that drawing is this part of the time. */
@@ -104,8 +105,10 @@ mgu.run({
             if (fade) {
                 c = 'turning'; const f = (t - fade.at) / FADE; if (f >= 1 && !fade.back) { cam.drive = goal.drive; cam.yaw = goal.yaw; fade = { at: t, back: true }; } else if (f >= 1) fade = null;
             } else if (off && !closing) {
-                c = 'turning'; if (closed() && !goal.drive && !cam.drive) {      // (never slower than the pictures change)
-                    const d = goal.yaw - cam.yaw, go = drag || t - hand < 300 ? Math.abs(d) * (1 - Math.exp(-dt * 30)) : Math.max(Math.abs(d) * (1 - Math.exp(-dt * 5)), dt * 45); cam.yaw += Math.sign(d) * Math.min(Math.abs(d), go); if (Math.abs(cam.yaw - goal.yaw) < STEP / 2) cam.yaw = goal.yaw;
+                c = 'turning'; if (closed()) {      // the car turns to where the driving view looks from and glides into it, and back the same way; (never slower than the pictures change)
+                    if (cam.drive) { cam.drive = false; cam.yaw = DRIVE[0]; glide = 1; goal.yaw = cam.yaw + wrap180(goal.yaw - cam.yaw); } if (goal.drive) goal.yaw = cam.yaw + wrap180(DRIVE[0] - cam.yaw);
+                    if (goal.drive && cam.yaw === goal.yaw) { glide = Math.min(1, glide + dt / 0.34); if (glide === 1) { cam.drive = true; glide = 0; } } else if (glide > 0) glide = Math.max(0, glide - dt / 0.34); else {
+                    const d = goal.yaw - cam.yaw, go = drag || t - hand < 300 ? Math.abs(d) * (1 - Math.exp(-dt * 30)) : Math.min(Math.max(Math.abs(d) * (1 - Math.exp(-dt * 5)), dt * 45), dt * 260); cam.yaw += Math.sign(d) * Math.min(Math.abs(d), go); if (Math.abs(cam.yaw - goal.yaw) < STEP / 2) cam.yaw = goal.yaw; }
                 } else fade = { at: t, back: false };
             }
             const todo = !c && (!drag || closing) ? due() : []; if (!todo.length) ahead.going = false; else {
@@ -114,7 +117,8 @@ mgu.run({
                     now_[k] = now_[k] < to ? Math.min(to, now_[k] + dt / 0.9) : Math.max(to, now_[k] - dt / 0.75);
                 }); }
             }
-            r = near(M, 'bay', rolling() ? 0 : 1, dt, 5) || r; r = near(M, 'power', rolling() && v.power !== null ? v.power / 100 : 0, dt, 6) || r; r = near(M, 'charge', v.charge === null ? 0 : v.charge / 100, dt, 3) || r;
+            { const bay = cam.drive ? 0 : 1 - smooth(glide); if (bay !== M.bay) { M.bay = bay; r = true; } }      // the bay's outline belongs to the parked views, the road lines to the driving view
+            r = near(M, 'power', rolling() && v.power !== null ? v.power / 100 : 0, dt, 6) || r; r = near(M, 'charge', v.charge === null ? 0 : v.charge / 100, dt, 3) || r;
             r = near(M, 'beam', v.lamps && v.lamps.high ? 1 : v.lamps && v.lamps.head ? 0.6 : 0, dt, 8) || r;
             if (rolling() && v.speed) { const way = v.speed * 0.447 * dt * 0.35 * (v.back ? -1 : 1); road = (road + way + 300) % 300; wheel = (wheel - way / 0.34 * 180 / Math.PI) % 360; if (!picture.fast) r = true; spin = true; } else spin = false;
             shifting = c; return !!c || r;
@@ -145,22 +149,23 @@ mgu.run({
         }
         /** puts the list of pictures together; true when it is another one than before */
         function picture(t) {
-            if (broken) return false; const W = viewOf(cam), K = lookNow(), a = [], rest = cam.drive || YAW[W] === ((cam.yaw % 360) + 360) % 360, L = rest ? lamps(W, t) : { a: [], lid: [] };
+            if (broken) return false; const W = viewOf(cam), K = lookNow(), a = [], rest = cam.drive || !glide && YAW[W] === ((cam.yaw % 360) + 360) % 360, L = rest ? lamps(W, t) : { a: [], lid: [] };
             picture.spun = cam.drive && (spin || picture.spun); // (a wheel looks the same every fifth of a turn; fast, all angles are one blurred picture, which does not flicker)
             picture.fast = v.speed !== null && v.speed > (picture.fast ? 11 : 14); const turning = picture.spun ? ['fl', 'rl'].map((k) => 'DR_wheel_' + k + '_' + (spin && picture.fast ? 'fast' : ((Math.round(wheel / WHEEL) % 18) + 18) % 18)) : [];      // (a wheel looks the same every fifth of a turn)
-            if (closed()) {
+            const top = []; if (closed()) {
+                if (glide) { const D = lamps('DR', t); top.push('DR_floor', 'DR_full', ...D.a, ...D.lid); }
                 if (cam.drive) a.push('DR_floor', 'DR_full'); else {
                     const i = ((Math.round((cam.yaw - 122) / STEP) % TURN) + TURN) % TURN; a.push('turnf_' + i, 'turn_' + i);
-                    if (shifting === 'turning' && !fade) { const s = goal.yaw > cam.yaw ? 1 : -1, n = []; for (let d = 1; d < 9; d++) { const j = (i + d * s + TURN) % TURN; n.push('turn_' + j, 'turnf_' + j); } pics.want(K, n); }
+                    if (shifting === 'turning' && !fade && !glide) { const s = goal.yaw > cam.yaw ? 1 : -1, n = []; for (let d = 1; d < 9; d++) { const j = (i + d * s + TURN) % TURN; n.push('turn_' + j, 'turnf_' + j); } pics.want(K, n); }
                 }
                 a.push(...turning, ...L.a, ...L.lid);
             } else {
                 a.push(W + '_floor'); DOORS.forEach((d) => { const i = frameOf(now_[d]); if (i) a.push(W + '_floor_' + d + '_' + (i - 1 + i % 2)); });
                 FAR[W].forEach((d) => door(a, W, d)); a.push(W + '_body', ...turning, ...L.a); door(a, W, LID[W]); NEAR[W].forEach((d) => { door(a, W, d); if (d === 'boot') a.push(...L.lid); });
             }
-            const key = K + a.join(); if (cur && cur.key === key) return false; cur = { key, list: a.map((n) => pics.get(K, n)).filter(Boolean), place: cam.drive + ',' + cam.yaw.toFixed(1) }; quiet = t; shown++; return true;
+            const key = K + a.join() + '|' + top.join() + glide.toFixed(3); if (cur && cur.key === key) return false; cur = { key, list: a.map((n) => pics.get(K, n)).filter(Boolean), top: top.map((n) => pics.get(K, n)).filter(Boolean), g: glide ? smooth(glide) : 0, place: cam.drive + ',' + cam.yaw.toFixed(1) + ',' + glide.toFixed(3) }; quiet = t; shown++; return true;
         }
-        const place = () => { if (cam.drive) car.view(246, 14, 13.6, 1.5, 1076, 414); else car.view(cam.yaw, 17, 10.6); car.open = now_; };
+        const place = () => { const g = smooth(glide), P0 = [cam.yaw, 17, 10.6, 1, 1056, 404]; car.view(...(cam.drive ? DRIVE : glide ? P0.map((x, i) => (i ? x + (DRIVE[i] - x) * g : x)) : P0)); car.open = now_; };
         /* pictures on their way to the renderer leave much behind that Node clears up late, and memory is shared by all apps: cleared
          * once when things come to rest, where the moment it takes is not seen */
         let sweep = null; try { require('v8').setFlagsFromString('--expose_gc'); sweep = require('vm').runInNewContext('gc'); } catch (e) { sweep = null; }
@@ -180,12 +185,12 @@ mgu.run({
             sr.fill(out.concat(inn.reverse()), c, true);
         }
         const mix = (c, a) => c + ('0' + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16)).slice(-2);
-        function strip(y0, y1, c) { const n = 8; for (let i = 0; i < n; i++) { const a = y0 + (y1 - y0) * i / n, b = y0 + (y1 - y0) * (i + 1) / n; sr.quad([P(-0.83, a), P(0.83, a), P(0.83, b), P(-0.83, b)], mix(c, 0.85 - 0.6 * (i + 0.5) / n)); } }
+        function strip(y0, y1, c) { const n = 8; for (let i = 0; i < n; i++) { const a = y0 + (y1 - y0) * i / n, b = y0 + (y1 - y0) * (i + 1) / n; sr.quad([P(-0.83, a), P(0.83, a), P(0.83, b), P(-0.83, b)], mix(c, (0.85 - 0.6 * (i + 0.5) / n) * (1 - M.bay))); } }
         /** a shape without dents, cut into strips straight across: far quicker than sr.fill() alone */
         const round = (pts, c) => { if (pts.length % 2) pts.push(pts[pts.length - 1]); sr.fill(pts, c, true); };
         /** the headlamps' light on the ground: rounded shapes one in another, so it fades softly outwards and ahead */
         function beams(C) {
-            const from = 2.3, far = (M.bay > 0.5 ? 1.9 : 7) * (0.7 + 0.5 * M.beam), n = 14, c = '#ffffff', a = (v.night ? 0.024 : 0.06) * Math.min(1, M.beam + 0.3);
+            const from = 2.3, far = (7 - 5.1 * M.bay) * (0.7 + 0.5 * M.beam), n = 14, c = '#ffffff', a = (v.night ? 0.024 : 0.06) * Math.min(1, M.beam + 0.3);
             [-0.68, 0.68].forEach((x) => { for (let i = 1; i <= n; i++) {
                 const k = i / n, len = far * k, wide = 0.1 + far * 0.27 * k * k, pts = [P(x - 0.05 - 0.13 * k, from), P(x + 0.05 + 0.13 * k, from)];
                 for (let j = 0; j <= 12; j++) { const t = j / 12 * Math.PI; pts.push(P(x * (1 + 0.2 * k) + Math.cos(t) * wide, from + len * (0.72 + 0.28 * Math.sin(t)))); }
@@ -342,7 +347,7 @@ mgu.run({
             const at = (cur ? cur.place : '') + v.night, put = (o) => sr.picture(o.p, o.box.x - pl.x, o.box.y - pl.y, o.box.w, o.box.h, 0), f = fade ? Math.max(0, Math.min(1, (t - fade.at) / FADE)) : 1, clear = fade && !fade.back ? 1 - f : f;
             if (broken) text('The car could not be shown. The rest still works.', 1060, 400, 28, C.soft, { align: 'center' });
             else if (cur) {
-                if (clear < 1) sr.alpha(clear); layer('floor', [at, M.beam.toFixed(2), M.bay.toFixed(2), M.charge.toFixed(3)].join(), () => ground(C)); guard('road', () => lanes(C)); cur.list.forEach(put); if (clear < 1) sr.alpha(1);
+                if (clear < 1) sr.alpha(clear); layer('floor', [at, M.beam.toFixed(2), M.bay.toFixed(2), M.charge.toFixed(3)].join(), () => ground(C)); guard('road', () => lanes(C)); if (cur.g) { const k = 1 + (DRIVE_SIZE - 1) * cur.g, cx = 1056 + 20 * cur.g, cy = 404 + 10 * cur.g; cur.list.forEach((o) => sr.picture(o.p, cx + (o.box.x - 1056) * k - pl.x, cy + (o.box.y - 404) * k - pl.y, o.box.w * k, o.box.h * k, 0)); sr.alpha(cur.g); cur.top.forEach(put); sr.alpha(1); } else cur.list.forEach(put); if (clear < 1) sr.alpha(1);
                 if (shifting !== 'turning') away = layer('labels', at + JSON.stringify(now_) + rev, () => labels(C)) || false;
             }
             layer('left side', rev, () => left(C)); layer('speed', speedKey() + v.night, () => speed(C)); layer('right side', rev + '' + away, () => right(C, away)); layer('controls', rev, () => controls(C));
