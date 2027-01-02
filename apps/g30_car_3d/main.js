@@ -13,8 +13,8 @@ const { Pics } = require('./pics');
 const { Seen } = require('./seen');
 
 const LOOK = {
-    day: { back: '#c5cdd3', ink: '#14212e', soft: '#4b5b69', gauge: '#0b6fd0', regen: '#0d8a57', warn: '#b34700', ring: '#ffffff', shadow: 0.5, floor: '#dfe4e8', m: ['#4ba3dc', '#1b3f86', '#d3202c'] },
-    night: { back: '#0f1c2b', ink: '#e6edf3', soft: '#93a5b6', gauge: '#4ea8ff', regen: '#37cf8d', warn: '#ffab3d', ring: '#0f1c2b', shadow: 0.75, floor: '#182a3d', m: ['#81c4ff', '#3c6fd1', '#f0333f'] },
+    day: { back: '#c5cdd3', ink: '#14212e', soft: '#4b5b69', gauge: '#0b6fd0', regen: '#0d8a57', petrol: '#b8591a', warn: '#b34700', ring: '#ffffff', shadow: 0.5, floor: '#dfe4e8', m: ['#4ba3dc', '#1b3f86', '#d3202c'] },
+    night: { back: '#0f1c2b', ink: '#e6edf3', soft: '#93a5b6', gauge: '#4ea8ff', regen: '#37cf8d', petrol: '#f0934a', warn: '#ffab3d', ring: '#0f1c2b', shadow: 0.75, floor: '#182a3d', m: ['#81c4ff', '#3c6fd1', '#f0333f'] },
 };
 const NAMES = { fl: 'Front left door', fr: 'Front right door', rl: 'Rear left door', rr: 'Rear right door', bonnet: 'Bonnet', boot: 'Boot', wfl: 'Front left window', wfr: 'Front right window', wrl: 'Rear left window', wrr: 'Rear right window' };
 const TYRE = { fl: 'Front left', fr: 'Front right', rl: 'Rear left', rr: 'Rear right' }, DOORS = ['fl', 'fr', 'rl', 'rr'], WINS = ['wfl', 'wfr', 'wrl', 'wrr'];
@@ -22,9 +22,10 @@ const VIEWS = { 'Front left': 'FL', 'Front right': 'FR', 'Rear left': 'RL', 'Rea
 const AT = { fl: ['fl', [-0.9, -0.1, 0.72]], fr: ['fr', [0.9, -0.1, 0.72]], rl: ['rl', [-0.9, -1, 0.76]], rr: ['rr', [0.9, -1, 0.76]], bonnet: ['bonnet', [0, 2.1, 0.84]], boot: ['boot', [0, -2.48, 0.88]], wfl: ['fl', [-0.74, 0.05, 1.16]], wfr: ['fr', [0.74, 0.05, 1.16]], wrl: ['rl', [-0.74, -0.78, 1.18]], wrr: ['rr', [0.74, -0.78, 1.18]] };
 const DEMO = {
     parked: { gear: 'P', charge: 72 }, door: { gear: 'P', charge: 72, parts: { rl: 1 } }, all: { gear: 'P', charge: 72, parts: { fl: 1, fr: 1, rl: 1, rr: 1, bonnet: 1, boot: 1, wfl: 1, wfr: 1, wrl: 1, wrr: 1 } },
-    electric: { gear: 'D', mode: 'D', step: 8, speed: 36, limit: { n: 60, sure: true }, power: 38, charge: 64 }, regen: { gear: 'D', mode: 'D', step: 5, speed: 25, limit: { n: 50, sure: false }, power: -46, charge: 65 }, sport: { gear: 'D', mode: 'M', step: 3, speed: 45, limit: { n: 100, sure: true }, rpm: 2900, oil: 41, power: 12, charge: 22 }, reverse: { gear: 'R', speed: 4, power: 6, charge: 72 }, night: { gear: 'D', mode: 'D', step: 4, speed: 20, limit: { n: 30, sure: true, mph: true }, power: -18, charge: 58 },
+    electric: { gear: 'D', mode: 'D', step: 8, speed: 36, limit: { n: 60, sure: true }, rpm: 0, kw: 34, dmode: 'Electric', power: 38, charge: 64 }, regen: { gear: 'D', mode: 'D', step: 5, speed: 25, limit: { n: 50, sure: false }, rpm: 0, kw: 0, dmode: 'Hybrid', power: -46, charge: 65 }, sport: { gear: 'D', mode: 'M', step: 3, speed: 45, limit: { n: 60, sure: true }, kw: 128, dmode: 'Sport', rpm: 2900, oil: 41, power: 12, charge: 22 }, reverse: { gear: 'R', speed: 4, power: 6, charge: 72 }, night: { gear: 'D', mode: 'D', step: 4, speed: 20, limit: { n: 30, sure: true, mph: true }, power: -18, charge: 58 },
     nodata: null, junk: { gear: 'Q', speed: NaN, charge: 65535, dial: 'x', limit: { n: 77 }, outside: 999, tyres: { fl: 6553 }, trip: 7, road: 5 },
 }, TURNING = ['parked', 'door', 'electric', 'regen', 'sport', 'reverse', 'night', 'all'];
+const DIAGRAM = 2;      // 1: nose up, 2: nose to the left
 const COLUMN = 84;     // the width of BMW's back column (kit/display.js HMI.left)
 const mono = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }, plural = (n, w) => (n === 1 ? 'a ' + w : n + ' ' + w + 's'), list = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 
@@ -63,8 +64,13 @@ mgu.run({
             } else { s = input.state(); p = input.parts(); lamps = input.lamps; }
             v = guard('values', () => Clean.clean(s, p)) || Clean.clean({}, {}); v.lamps = lamps;
             const now = mono(); if (v.gear !== null) lastFast = -1e9; else if (v.driving) lastFast = now; else if (!v.silent && now - lastFast < 30000) v.driving = true;
-            note = guard('words', () => words(v)) || null;
+            { const rest = guard('break', pause); note = guard('words', () => words(v)) || rest || null; }      // (counted whatever else there is to say)
             const look = settings.get('look'); v.night = look === 'night' || (look === 'auto' && (night === true || (settings.get('demo') === 'on' && demoWas === 'night')));
+        }
+        const wheelTime = { on: 0, last: 0, rest: 0 };      // ms at the wheel, when it was counted, ms of rest
+        function pause() {
+            const t = mono(), d = wheelTime.last ? Math.min(60000, t - wheelTime.last) : 0; wheelTime.last = t; if (v.driving) { wheelTime.on += d; wheelTime.rest = 0; } else { wheelTime.rest += d; if (wheelTime.rest >= 15 * 60000) wheelTime.on = 0; }
+            const h = Math.floor(wheelTime.on / 3600000); return v.driving && h >= 2 && wheelTime.on % 3600000 < 5 * 60000 ? { h: 'Time for a break?', p: 'You have been driving for ' + h + ' hours.' } : null;      // (for five minutes, every hour from the second on)
         }
         const opened = () => Object.keys(NAMES).filter((k) => v.parts[k] > 0), rolling = () => v.driving && settings.get('animation') !== false;
 
@@ -91,7 +97,9 @@ mgu.run({
         }
         follow.n = 0;
         const smooth = (x) => x * x * (3 - 2 * x), near = (o, k, to, dt, rate) => { const d = to - o[k]; if (Math.abs(d) < 0.002) { const c = o[k] !== to; o[k] = to; return c; } o[k] += d * (1 - Math.exp(-dt * rate)); return true; };
-        const M = { bay: 1, power: 0, charge: 0, beam: 0 };
+        const M = { bay: 1, power: 0, beam: 0, petrol: 0, motor: 0, back: 0, show: 0 }; let movedAt = -1e9;
+        /** what moves the car now: 'electric', 'petrol', 'both', 'back' (braking charges the battery), 'rest'; '' when the car does not say */
+        const energy = () => { if (!v.driving || (v.rpm === null && v.power === null)) return ''; if (v.power !== null && v.power < 0) return 'back'; const m = v.power === null ? !v.engine && v.speed > 0 : v.power > 0; return v.engine ? (m ? 'both' : 'petrol') : m ? 'electric' : 'rest'; }; let run = 0;
         /* how much of one processor core drawing may take, so the map, music and the rest of iDrive keep theirs: the setting "Processor use".
          * frame: ms between frames at least; share: after each frame a pause, so that drawing is this part of the time. */
         const USE = { low: { name: 'Low', frame: 50, share: 0.35 }, medium: { name: 'Medium', frame: 32, share: 0.9 }, high: { name: 'High', frame: 24, share: 0.95 } };
@@ -118,9 +126,13 @@ mgu.run({
                 }); }
             }
             { const bay = cam.drive ? 0 : 1 - smooth(glide); if (bay !== M.bay) { M.bay = bay; r = true; } }      // the bay's outline belongs to the parked views, the road lines to the driving view
-            r = near(M, 'power', rolling() && v.power !== null ? v.power / 100 : 0, dt, 6) || r; r = near(M, 'charge', v.charge === null ? 0 : v.charge / 100, dt, 3) || r;
+            r = near(M, 'power', rolling() && v.power !== null ? v.power / 100 : 0, dt, 6) || r;
             r = near(M, 'beam', v.lamps && v.lamps.high ? 1 : v.lamps && v.lamps.head ? 0.6 : 0, dt, 8) || r;
             if (rolling() && v.speed) { const way = v.speed * 0.447 * dt * 0.35 * (v.back ? -1 : 1); road = (road + way + 300) % 300; wheel = (wheel - way / 0.34 * 180 / Math.PI) % 360; if (!picture.fast) r = true; spin = true; } else spin = false;
+            // the energy diagram is there while the car moves, and 3 seconds longer, so that it does not come and go in slow traffic
+            { const moves = v.driving && v.kmh !== null && v.kmh >= 2, stay = v.driving && !moves && t - movedAt < 3000; if (moves) movedAt = t; if (!v.driving) movedAt = -1e9; r = near(M, 'show', moves || stay ? 1 : 0, dt, 6) || stay || r; }
+            { const e = energy(); r = near(M, 'petrol', e === 'petrol' || e === 'both' ? 1 : 0, dt, 5) || r; r = near(M, 'motor', e === 'electric' || e === 'both' ? 1 : 0, dt, 5) || r; r = near(M, 'back', e === 'back' ? 1 : 0, dt, 5) || r;
+              if (e && e !== 'rest' && M.show && rolling() && use() !== USE.low) { run = (run + dt * (0.35 + 0.5 * Math.min(1, Math.abs(v.power || 30) / 60))) % 1000; r = true; } }      // (the light moves with the driving animation; on Low it stands still)
             shifting = c; return !!c || r;
         }
 
@@ -197,9 +209,25 @@ mgu.run({
                 if (pts.every((p) => p[0] > -1500 && p[0] < 3000 && p[1] > -300 && p[1] < 1500)) round(pts, mix(c, a));
             } });
         }
+        /** the square lights up beside what is open: [side, from, to] in metres along it, from the tail's middle to the nose's */
+        const ALONG = reach[reach.length - 1], Y_ = (y) => reach[7] + (y + 2.58), PLACE = { fl: [[-1, Y_(-0.42), Y_(0.78)]], fr: [[1, Y_(-0.42), Y_(0.78)]], rl: [[-1, Y_(-1.55), Y_(-0.5)]], rr: [[1, Y_(-1.55), Y_(-0.5)]], boot: [[-1, 0, 1.25], [1, 0, 1.25]], bonnet: [[-1, ALONG - 1.25, ALONG], [1, ALONG - 1.25, ALONG]] };
+        const spot = (d) => { let i = 1; while (i < ring.length - 1 && reach[i] < d) i++; const a = ring[i - 1], b = ring[i], l = reach[i] - reach[i - 1], k = (d - reach[i - 1]) / l; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, (b[1] - a[1]) / l, -(b[0] - a[0]) / l]; };
+        function openSides(C) {
+            Object.keys(PLACE).forEach((k) => {
+                const w = now_['w' + k] || 0, on = Math.max(now_[k], w); if (on < 0.01) return; const a = Math.max(now_[k], 0.55 * w) * M.bay;      // (only a window: softer)
+                PLACE[k].forEach(([side, from, to]) => {
+                    // it grows out of its middle as the part opens; for the bonnet and the boot that is the middle of the car
+                    const lid = k === 'boot' || k === 'bonnet', g = 0.25 + 0.75 * on, mid = k === 'boot' ? from : k === 'bonnet' ? to : (from + to) / 2, d0 = mid + (from - mid) * g, d1 = mid + (to - mid) * g, n = 16;
+                    [[0.15, 0.16], [0.085, 0.24], [0.042, 1]].forEach(([half, strong]) => { for (let i = 0; i < n; i++) {
+                        const p = spot(d0 + (d1 - d0) * i / n), q = spot(d0 + (d1 - d0) * (i + 1) / n), u = (i + 0.5) / n, end = lid ? (k === 'boot' ? 1 - u : u) : Math.min(u, 1 - u) * 2, e = (o, m) => P((o[0] + o[2] * m) * side, o[1] + o[3] * m);
+                        sr.quad([e(p, half), e(q, half), e(q, -half), e(p, -half)], mix(C.warn, a * strong * Math.min(1, end * 3.5)));
+                    } });
+                });
+            });
+        }
         function ground(C) {
             if (M.beam > 0.02) guard('beams', () => beams(C));
-            if (M.bay > 0.02) { [1, -1].forEach((s) => line(s, 1, mix(C.ink, 0.26 * M.bay))); if (M.charge > 0.004) [1, -1].forEach((s) => line(s, M.charge, mix(C.gauge, M.bay))); }
+            if (M.bay > 0.02) { [1, -1].forEach((s) => line(s, 1, mix(C.ink, 0.26 * M.bay))); }
         }
         /** a line on both sides, fading with the distance and where there is text */
         function lines(C) {
@@ -228,24 +256,57 @@ mgu.run({
                 x += text(m, x, 564, 68, C.ink, { font: m === 'S' || m === 'M' ? 'bold' : 'label' }); if (v.shown[1]) text(v.shown[1], x + 4, 564, 68, C.ink);
             }
             const f = [[val(v.charge), '%', 'Charge', v.charge !== null && v.charge < 15 ? C.warn : C.ink], [val(v.range === null ? null : v.range * 1.609344), 'km', 'Petrol range', C.ink]];      // (statusRangeTankStatus: the range that comes with the tank's level)
-            if (v.driving) f.push(v.cold ? [val(v.oil), '°C', 'Oil', C.warn] : [val(v.power === null ? null : Math.abs(v.power)), '%', v.power < 0 ? 'Regen' : 'Electric power', v.power < 0 ? C.regen : v.power > 0 ? C.gauge : C.ink]);
-            let x = X; f.forEach((q) => { const w = text(q[0], x, 640, 46, q[3]); let e = w; if (q[0] !== '--') e += 6 + text(q[1], x + w + 6, 640, 25, C.soft); x += Math.max(e, text(q[2], x, 674, 24, C.soft)) + 40; });
+            if (v.driving && v.cold) f.push([val(v.oil), '°C', 'Oil', C.warn]);
+            let x = X; f.forEach((q) => { const w = text(q[0], x, 640, 46, q[3]); let e = w; if (q[0] !== '--') e += 6 + text(q[1], x + w + 6, 640, 25, C.soft); x += Math.max(e, text(q[2], x, 674, 24, C.soft)) + 40; }); return x;
         }
-        const speedKey = () => (v.driving ? [v.kmh, v.limit && [v.limit.n, v.limit.mph, v.limit.sure].join(), v.shown].join('|') : '');
+        const speedKey = () => (v.driving ? [v.kmh, v.limit && [v.limit.n, v.limit.mph, v.limit.sure].join(), v.shown, item().join()].join('|') : '');
+        /** clearly above the limit (4 km/h or more, until it is under 2 again), and only when the car is sure of the sign */
+        /** the power: horsepower in steps of 5, so it stays readable, and what it comes from; braking, how much comes back */
+        const item = () => {
+            const e = v.rpm === null ? '' : v.engine ? 'Engine on' : 'Electric'; if (v.power !== null && v.power < 0) return [String(Math.round(-v.power)), '%', 'Regen', 'regen'];
+            if (v.hp !== null && (v.hpOf === 'all' || v.engine || v.power === null)) return [String(Math.round(v.hp / 5) * 5), 'hp', v.hpOf === 'engine' ? 'Engine' : e || 'Power', e === 'Electric' ? 'gauge' : 'ink'];
+            return [val(v.power), '%', v.engine ? 'Electric, engine on' : 'Electric power', v.power > 0 ? 'gauge' : 'ink'];
+        };
+        /** the car from above, small: battery, motor and engine, and the energy as streaks of light between them */
+        const SAY = { electric: 'On electricity', petrol: 'On petrol', both: 'Engine and motor', back: 'Energy coming back', rest: 'Coasting' };
+        function diagram(C, top) {
+            const flat = DIAGRAM === 2, e = energy(), o = pics && pics.get(lookNow(), flat ? 'mini2' : 'mini'); if (!e || !o || !M.show) return; const s = flat ? 52 : 46, X = pl.w - 48 - (flat ? 260 : 99), Y = top;
+            const at = flat ? (x, y) => [X + 124.625 - s * y, Y + 56.0 - s * x] : (x, y) => [X + 49.5 + s * x, Y + 109.75 - s * y], box = (x0, y0, x1, y1, r, c) => { const p = at(x0, y0), q = at(x1, y1); sr.roundRect(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]), r, c); };
+            const el = Math.max(M.motor, M.back), any = Math.max(el, M.petrol), volt = M.back > 0.5 ? C.regen : C.gauge, drive = M.back > 0.5 ? C.regen : M.petrol > 0.5 ? C.petrol : C.gauge, lit = (c, a, lo, hi) => mix(a > 0.05 ? c : C.ink, lo + (hi - lo) * a);
+            sr.alpha(0.55 * M.show); sr.picture(o.p, X + o.box.x, Y + o.box.y, o.box.w, o.box.h, 0); sr.alpha(M.show);
+            const LEFT = [[-0.32, -0.30], [-0.32, 0.12], [-0.05, 0.50]], RIGHT = LEFT.map((q) => [-q[0], q[1]]), ENG = [[0, 1.16], [0, 0.90]], SHAFT = [[0, 0.46], [0, -1.36]], AXLE = [-1, 1].map((k) => [[0.10 * k, -1.486], [0.69 * k, -1.486]]);
+            const wire = (w, c, a) => { for (let i = 1; i < w.length; i++) { const p = at(...w[i - 1]), q = at(...w[i]); sr.line(p[0], p[1], q[0], q[1], 2, lit(c, a, 0.16, 0.34)); } };
+            [LEFT, RIGHT].forEach((w) => wire(w, volt, el)); wire(ENG, C.petrol, M.petrol); [SHAFT, ...AXLE].forEach((w) => wire(w, drive, any));
+            // the battery in two halves beside the shaft, as full as it is; motor; engine with its four cylinders; the rear wheels that it all ends in
+            const rows = 4, full = v.charge === null ? rows : v.charge / 100 * rows; for (let i = 0; i < rows; i++) { const y = -0.98 + i * 0.17, on = full > i + 0.25 || (i === 0 && full > 0); [-1, 1].forEach((k) => box(0.11 * k, y, 0.55 * k, y + 0.13, 2, on ? lit(volt, el, 0.5, 0.95) : mix(C.ink, 0.14))); }
+            { const p = at(0, 0.68), r = 0.19 * s; if (el > 0.05) sr.arc(p[0], p[1], 0, r * 1.5, 0, 360, mix(volt, 0.22 * el)); sr.arc(p[0], p[1], 0, r, 0, 360, lit(volt, el, 0.42, 0.95)); sr.arc(p[0], p[1], 0, r * 0.4, 0, 360, C.back); }
+            box(-0.21, 1.18, 0.21, 1.90, 3, lit(C.petrol, M.petrol, 0.36, 0.95)); for (let i = 0; i < 4; i++) { const p = at(0, 1.30 + i * 0.16); sr.arc(p[0], p[1], 0, 0.058 * s, 0, 360, C.back); } box(-0.11, -1.57, 0.11, -1.40, 2, lit(drive, any, 0.36, 0.9));
+            [-1, 1].forEach((k) => box(0.70 * k, -1.81, 0.90 * k, -1.16, 3, lit(drive, any, 0.30, 0.9)));
+            // a streak: bright at its head, fading behind it
+            const streak = (w, c, a, way, gap, lag) => {
+                if (a < 0.05) return; const len = [0]; for (let i = 1; i < w.length; i++) len.push(len[i - 1] + Math.hypot(w[i][0] - w[i - 1][0], w[i][1] - w[i - 1][1])); const all = len[len.length - 1], point = (d) => { const u = Math.max(0, Math.min(all, way < 0 ? all - d : d)); let i = 1; while (i < len.length - 1 && len[i] < u) i++; const f = (u - len[i - 1]) / (len[i] - len[i - 1]); return at(w[i - 1][0] + (w[i][0] - w[i - 1][0]) * f, w[i - 1][1] + (w[i][1] - w[i - 1][1]) * f); };
+                for (let h = ((run - lag) % gap + gap) % gap; h < all + 0.5; h += gap) for (let j = 0; j < 7; j++) { const d1 = h - j * 0.07, d0 = d1 - 0.075; if (d1 <= 0 || d0 >= all) continue; const p = point(Math.max(0, d0)), q = point(Math.min(all, d1)); sr.line(p[0], p[1], q[0], q[1], 3.4 - j * 0.3, mix(j === 0 && v.night ? '#ffffff' : c, a * (1 - j / 7))); }
+            };
+            const back = M.back > 0.5, way = back ? -1 : 1, G = 1.15; [LEFT, RIGHT].forEach((w) => streak(w, volt, el, way, G, back ? 0.2 : 0)); streak(ENG, C.petrol, M.petrol, 1, G, 0.5); streak(SHAFT, drive, any, way, G, 0); AXLE.forEach((w) => streak(w, drive, any, way, G, 0.6));
+            const c = e === 'rest' ? C.soft : e === 'back' ? C.regen : e === 'electric' ? C.gauge : C.petrol; if (flat) text(SAY[e], X + 130, Y + 144, 24, c, { align: 'center' }); else wrap(SAY[e], 28, 190, 'label').forEach((l, i, q) => text(l, X - 26, Y + 124 + (i - (q.length - 1) / 2) * 34, 28, c, { align: 'right' }));
+            sr.alpha(1);
+        }
         /** driving: the speed, large; the limit as its sign, paler when the car is not sure of it; the gear */
-        function speed(C) {
-            if (!v.driving) return; // every digit as wide as the widest: what stands beside them only moves when there is a digit more or less
+        function speed(C, px) {
+            if (!v.driving) return; { const q = item(), w = text(q[0], px, 640, 46, C[q[3]]); if (q[0] !== '--') text(q[1], px + w + 6, 640, 25, C.soft); text(q[2], px, 674, 24, C.soft); } // every digit as wide as the widest: what stands beside them only moves when there is a digit more or less
             const X = 120, cell = Math.max(...'0123456789'.split('').map((d) => sr.textWidth(d, 168, { font: 'light', literal: true }))), s = v.kmh === null ? '' : String(Math.min(999, v.kmh)), w = cell * s.length;
             s.split('').forEach((d, i) => text(d, X + (i + 0.5) * cell, 545, 168, C.ink, { font: 'light', align: 'center' })); if (s) text('km/h', X + w + 12, 545, 28, C.soft);
             if (v.limit) { const x = X + w + 52, y = 462, q = String(v.limit.n), a = v.limit.sure ? 1 : 0.45; sr.arc(x, y, 0, 38, 0, 360, mix('#ffffff', a)); sr.arc(x, y, 29, 37, 0, 360, mix('#d3202c', a)); text(q, x, y + (q.length > 2 ? 10 : 12), q.length > 2 ? 28 : 34, mix('#14212e', v.limit.sure ? 1 : 0.7), { align: 'center', font: 'bold' }); if (v.limit.mph) text('mph', x + 46, y + 9, 22, C.soft); }
-            if (!v.shown) return; const m = v.shown[0], sport = m === 'S' || m === 'M', o = { font: sport ? 'bold' : 'label' }, n = v.shown.slice(1), W = sr.textWidth(m, 54, { font: o.font, literal: true }) + (n ? 4 + sr.textWidth(n, 54, { font: 'label', literal: true }) : 0); let x = 640 - W; const at = x; x += text(m, x, 545, 54, C.ink, o); if (n) text(n, x + 4, 545, 54, C.ink);
-            const bar = (c, i) => { const b = at - 26 - i * 13; sr.quad([[b + 11, 502], [b + 19, 502], [b + 8, 543], [b, 543]], c); }; if (m === 'S') bar(C.m[2], 0); if (m === 'M') C.m.slice().reverse().forEach(bar);
+            // the gear beside the sign, with its stripes before it; its place is the same with or without a limit
+            if (!v.shown) return; const m = v.shown[0], sport = m === 'S' || m === 'M', n = v.shown.slice(1); let x = X + Math.max(w, cell) + 52 + 38 + 40 + (v.limit && v.limit.mph ? 46 : 0);
+            (m === 'S' ? [C.m[2]] : m === 'M' ? C.m : []).forEach((c) => { sr.quad([[x + 11, 502], [x + 19, 502], [x + 8, 543], [x, 543]], c); x += 13; }); if (sport) x += 16;
+            x += text(m, x, 545, 54, C.ink, { font: sport ? 'bold' : 'label' }); if (n) text(n, x + 4, 545, 54, C.ink);
         }
         function right(C, away) {
             const R = pl.w - 48, top = [v.locked === null ? '' : v.locked ? 'Locked' : 'Unlocked', v.outside === null ? '' : Math.round(v.outside) + ' °C outside' + (v.outside <= 3 ? ', ice possible' : '')].filter(Boolean);
             let y = 138; if (top.length) text(top.join('    '), R, y, 26, C.soft, { align: 'right' }); if (away) return;
             const rows = (v.driving ? [['This drive', v.trip.mi === null ? null : v.trip.mi * 1.609344, 'km', (x) => x.toFixed(x < 100 ? 1 : 0)], ['Time', v.trip.min, 'min'], ['On electric', v.trip.ev, '%'], ['Average', v.trip.mpg ? 235.215 / v.trip.mpg : null, 'L/100 km', (x) => x.toFixed(1)]] : [['Fuel', v.fuel, 'L'], ['12 V battery', v.v12, '%'], ['Cabin', v.cabin, '°C']]).filter((r) => r[1] !== null);
-            y = 150; rows.forEach((r) => { y += 54; text(r[0], R - 320, y, 26, C.soft); const w = text(r[2], R, y, 22, C.soft, { align: 'right' }); text(val(r[1], r[3]), R - w - 6, y, 30, C.ink, { align: 'right' }); });
+            y = 150; rows.forEach((r) => { y += 54; text(r[0], R - 320, y, 26, C.soft); const w = text(r[2], R, y, 22, C.soft, { align: 'right' }); text(val(r[1], r[3]), R - w - 6, y, 30, C.ink, { align: 'right' }); }); return y;
         }
         function labels(C) {
             const pts = []; [-0.95, 0.95].forEach((x) => [-2.5, 2.4].forEach((y) => [0.05, 1.45].forEach((z) => pts.push(P(x, y, z))))); DOORS.forEach((k) => { if (now_[k] > 0) { const s = k[1] === 'l' ? -0.95 : 0.95, q = car.project(k, [s, k[0] === 'f' ? -0.35 : -1.4, 0.8]); if (q) pts.push([q[0] - pl.x, q[1] - pl.y]); } }); const L = Math.min(...pts.map((p) => p[0])), R = Math.max(...pts.map((p) => p[0])), T = Math.min(...pts.map((p) => p[1])), mid = P(0, 0, 0.7)[0];
@@ -259,12 +320,10 @@ mgu.run({
                 const at = q === 'l' ? Math.max(540 + wide, x) : Math.min(pl.w - 48 - wide, x); let y = 176; a.forEach((m) => { m.ly = Math.max(y, m.y - 54); y = m.ly + 46; }); const over = y - 46 - 560; if (over > 0) a.forEach((m, i) => { m.ly = Math.max(176 + i * 46, m.ly - over); });
                 a.forEach((m) => put(m, q === 'l' ? at - m.w : at, m.ly, at + (q === 'l' ? 10 : -10), m.ly - 9));
             });
-            if (!all.length && !rolling()) Object.keys(TYRE).forEach((k) => { if (v.tyres[k] === null) return; const low = v.low.indexOf(k) >= 0, p = P(k[1] === 'l' ? -1.78 : 1.78, k[0] === 'f' ? 1.49 : -1.49), hidden = p[1] > 640 || p[1] < 130 || p[0] < 640 || (p[0] > L && p[0] < R && !(p[1] > P(k[1] === 'l' ? -0.95 : 0.95, k[0] === 'f' ? 1.49 : -1.49)[1] + 6)); if (!hidden) text(Math.round(v.tyres[k]) + ' psi', p[0], p[1] + 8, low ? 32 : 26, low ? C.warn : C.soft, { align: 'center' }); });
             return far > 1550 || R > 1560;
         }
         function controls(C) {
-            hits.length = 0; knobBar = null; const R = pl.w - 48, on = settings.get('animation') !== false, w = text('Driving animation', R - 90, 566, 25, C.soft, { align: 'right' });
-            sr.roundRect(R - 70, 538, 70, 38, 19, on ? C.gauge : mix(C.soft, 0.55)); sr.arc(R - (on ? 19 : 51), 557, 0, 14, 0, 360, on ? '#ffffff' : C.back); hits.push([R - 90 - w - 20, 522, 110 + w, 70, () => { settings.set && settings.set('animation', !on); if (!settings.set) { settings.values.animation = !on; } changed = true; scene = ''; }, 'animation', [R - 90 - w - 14, 532, 104 + w, 50]]);
+            hits.length = 0; knobBar = null; const R = pl.w - 48;
             if (v.driving || broken) return; const at = !drag && !settleAt && !goal.drive ? viewOf(goal) : ''; let x = R; Object.keys(VIEWS).reverse().forEach((n) => { const tw = sr.textWidth(n, 26, { font: 'label', literal: true }); text(n, x, 656, 26, VIEWS[n] === at ? C.ink : C.soft, { align: 'right' }); if (VIEWS[n] === at) sr.fillRect(x - tw - 10, 678, tw + 20, 4, C.ink); hits.push([x - tw - 22, 600, tw + 44, 96, () => { hand = mono() - 400; look(VIEWS[n]); changed = true; }, 'view-' + n, [x - tw - 12, 622, tw + 24, 48]]); x -= tw + 42; });
             knobBar = [R - 150, 690, 150, 4];
             if (mono() - knobAt < 4000) text('Knob turns the car. Push it up or down to leave.', R, 604, 22, C.soft, { align: 'right' });
@@ -276,7 +335,7 @@ mgu.run({
             Object.keys(USE).forEach((k, i) => { const U = USE[k], x = 24 + i * 518, on = use() === U, L = load.seen[U.name] || {}, say = (q) => (L[q] ? Math.round(L[q].fps) + ' fps, ' + Math.round(L[q].cpu) + ' %' : '--');
                 cv.roundRect(x, 74, 506, 54, 8, on ? G.withAlpha(C.accent, 0.35) : G.withAlpha(C.text, 0.08)); cv.text('Processor use: ' + U.name, x + 12, 95, 18, C.text, { font: 'bold', literal: true });
                 cv.text('Turning ' + say('turning') + '   Doors ' + say('doors') + '   Driving ' + say('driving') + '   Still ' + (L.still ? Math.round(L.still.cpu) + ' %' : '--'), x + 12, 118, 14, C.text, { font: 'label', literal: true }); cv.target(x, 74, 506, 54, () => { if (settings.set) settings.set('processor', k, 'user'); else settings.values.processor = k; changed = true; }, 'use-' + k, 8); });
-            Object.keys(input.raw).forEach((f, i) => { const r = input.raw[f], x = Math.floor(i / 21) * 800 + 24, yy = 146 + (i % 21) * 17.5; cv.text(f.slice(0, 34), x, yy, 15, r.s ? C.text : C.dim, { font: 'bold', literal: true }); cv.text((r.s || (!r.w ? '--' : r.w.error ? 'cannot be asked' : r.w.available ? '-- (the car has it, but sends nothing)' : '-- (the car does not offer it now)')).slice(0, 74), x + 262, yy, 13, C.dim, { font: 'label', literal: true }); });
+            Object.keys(input.raw).forEach((f, i) => { const r = input.raw[f], x = Math.floor(i / 23) * 800 + 24, yy = 146 + (i % 23) * 16; cv.text(f.slice(0, 34), x, yy, 15, r.s ? C.text : C.dim, { font: 'bold', literal: true }); cv.text((r.s || (!r.w ? '--' : r.w.error ? 'cannot be asked' : r.w.available ? '-- (the car has it, but sends nothing)' : '-- (the car does not offer it now)')).slice(0, 74), x + 262, yy, 13, C.dim, { font: 'label', literal: true }); });
             problems.slice(-2).forEach((e, i) => cv.text(e.slice(0, 160), 24, 506 + i * 17, 14, C.warn, { font: 'label', literal: true }));
         }
 
@@ -290,7 +349,7 @@ mgu.run({
             L.forEach((r, i) => { const x = Math.floor(i / 18) * 800 + 24, y = 96 + (i % 18) * 23.4; cv.text(r.name.slice(0, 36), x, y, 15, r.n ? C.text : C.dim, { font: 'bold', literal: true }); cv.text(r.line().slice(0, 78), x + 272, y, 13, r.n ? C.text : C.dim, { font: 'label', literal: true }); cv.target(x - 8, y - 16, 784, 23, () => { open_ = i; changed = true; }, 'signal-' + i, 4); });
         }
 
-        /* ---- the iDrive knob: the header's tabs, the switch, the views, then the car itself, which it turns (only parked) ---- */
+        /* ---- the iDrive knob: the header's tabs, the views, then the car itself, which it turns (only parked) ---- */
         let knobBar = null, knobAt = -1e9;
         /** the next view round the car; by the knob, with all closed, a free turn that settles at the nearest one */
         const step_ = (way) => { const k = Object.keys(YAW), i = k.indexOf(goal.drive ? 'FR' : viewOf(goal)); hand = mono() - 400; look(k[(i + way + 4) % 4]); changed = true; };
@@ -317,7 +376,7 @@ mgu.run({
         let last = mono(), minute = -1, lastDebug = 0, lastRead = -1e9;
         ctx.loop('MAIN', 30, () => {
             const t = mono(); if (t < load.next - 4) return load.next - t; if (input.asleep()) { last = t; load.at = 0; return 250; }
-            const done = guard('frame', frame), took = mono() - t, U = use(), wait = Math.max((drag && drag.moved && U !== USE.low ? 16 : U.frame) - 1, took / U.share); if (load.use !== U) { load.use = U; load.at = 0; changed = true; } load.next = t + wait; if (shifting || spin) load.took = load.took * 0.9 + took * 0.1; measure(t, shifting || (spin ? 'driving' : 'still'));
+            const done = guard('frame', frame), took = mono() - t, U = use(), wait = Math.max((drag && drag.moved && U !== USE.low ? 16 : !shifting && spin && picture.fast ? Math.max(48, U.frame) : U.frame) - 1, took / U.share); if (load.use !== U) { load.use = U; load.at = 0; changed = true; } load.next = t + wait; if (shifting || spin) load.took = load.took * 0.9 + took * 0.1; measure(t, shifting || (spin ? 'driving' : 'still'));
             return Promise.resolve(done).then(() => (moving || spin || settleAt ? Math.max(0, load.next - mono()) : 50));
         });
         /** frames a second and how much of one processor core the app really takes, for each level and what it was doing; for Debug */
@@ -331,7 +390,7 @@ mgu.run({
             const t = mono(), dt = Math.min(0.25, (t - last) / 1000); last = t;
             const cyc = settings.get('demo') === 'on' && settings.get('demoState') === 'cycle', m = new Date().getMinutes(); if (m !== minute) { minute = m; changed = true; }
             if (changed || ((fed || cyc || v.gear === null) && t - lastRead > 100)) { lastRead = t;                                       // the car sends much that changes nothing on the screen
-                fed = false; update(); follow(); const near = (k, x) => (k === 'speed' || k === 'rpm' || k === 'kmh' || k === 'limit' ? undefined : typeof x === 'number' ? Math.round(x * 10) / 10 : x), now = JSON.stringify([v, note], near);
+                fed = false; update(); follow(); const near = (k, x) => (k === 'speed' || k === 'rpm' || k === 'kmh' || k === 'limit' || k === 'hp' || k === 'top' || k === 'power' ? undefined : typeof x === 'number' ? Math.round(x * 10) / 10 : x), now = JSON.stringify([v, note], near);
                 if (now !== seen) { seen = now; changed = true; } if (speedKey() !== ticked) { ticked = speedKey(); tick = true; }
             }
             const cv = ctx.canvas(1600, 520), T = ctx.theme();
@@ -347,10 +406,10 @@ mgu.run({
             const at = (cur ? cur.place : '') + v.night, put = (o) => sr.picture(o.p, o.box.x - pl.x, o.box.y - pl.y, o.box.w, o.box.h, 0), f = fade ? Math.max(0, Math.min(1, (t - fade.at) / FADE)) : 1, clear = fade && !fade.back ? 1 - f : f;
             if (broken) text('The car could not be shown. The rest still works.', 1060, 400, 28, C.soft, { align: 'center' });
             else if (cur) {
-                if (clear < 1) sr.alpha(clear); layer('floor', [at, M.beam.toFixed(2), M.bay.toFixed(2), M.charge.toFixed(3)].join(), () => ground(C)); guard('road', () => lanes(C)); if (cur.g) { const k = 1 + (DRIVE_SIZE - 1) * cur.g, cx = 1056 + 20 * cur.g, cy = 404 + 10 * cur.g; cur.list.forEach((o) => sr.picture(o.p, cx + (o.box.x - 1056) * k - pl.x, cy + (o.box.y - 404) * k - pl.y, o.box.w * k, o.box.h * k, 0)); sr.alpha(cur.g); cur.top.forEach(put); sr.alpha(1); } else cur.list.forEach(put); if (clear < 1) sr.alpha(1);
+                if (clear < 1) sr.alpha(clear); layer('floor', [at, M.beam.toFixed(2), M.bay.toFixed(2)].join(), () => ground(C)); if (M.bay > 0.02 && !closed()) layer('open', at + M.bay.toFixed(2) + v.night + JSON.stringify(now_), () => openSides(C)); guard('road', () => lanes(C)); if (cur.g) { const k = 1 + (DRIVE_SIZE - 1) * cur.g, cx = 1056 + 20 * cur.g, cy = 404 + 10 * cur.g; cur.list.forEach((o) => sr.picture(o.p, cx + (o.box.x - 1056) * k - pl.x, cy + (o.box.y - 404) * k - pl.y, o.box.w * k, o.box.h * k, 0)); sr.alpha(cur.g); cur.top.forEach(put); sr.alpha(1); } else cur.list.forEach(put); if (clear < 1) sr.alpha(1);
                 if (shifting !== 'turning') away = layer('labels', at + JSON.stringify(now_) + rev, () => labels(C)) || false;
             }
-            layer('left side', rev, () => left(C)); layer('speed', speedKey() + v.night, () => speed(C)); layer('right side', rev + '' + away, () => right(C, away)); layer('controls', rev, () => controls(C));
+            const px = layer('left side', rev, () => left(C)) || 420; layer('speed', speedKey() + v.night + px, () => speed(C, px)); layer('mode', v.dmode + v.night + closed(), () => { if (v.dmode && closed()) text(v.dmode, 1056 - pl.x, 138, 26, C.soft, { align: 'center' }); }); const under = layer('right side', rev + '' + away, () => right(C, away)); if (v.driving && !away && !fade) guard('diagram', () => diagram(C, Math.max(292, (under || 0) + 30))); layer('controls', rev, () => controls(C));
             cv.xf(1, 0, 0).append(sr).xf(); guard('knob places', () => places(cv)); return ui.image('MAIN_GFX', cv);
         }
         log.info('My G30 started' + (broken ? ' without the car' : ''));

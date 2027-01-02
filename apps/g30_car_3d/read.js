@@ -18,6 +18,7 @@ function read(ctx, changed) {
     let gearA = null, gearB = null; const gears = () => { const g = gearA || gearB; s.gear = g ? g.gear : null; s.step = g ? g.step : null; };
     let doors = null, cond, road = '', at = { street: '', city: '' };
     // the car names doors and windows by driver and passenger: which side the driver sits on is the setting, or what the car says, or config.driverRight
+    const SHOWN = 'statusFESVehicleDynamicSwitchHMI';      // (not on Debug: the page Signals has it)
     let side = null; const steering = (v) => { const x = v && v.typeSteering; if (x === 1 || x === 'LINKSLENKER') side = 'left'; else if (x === 2 || x === 'RECHTSLENKER') side = 'right'; };
     const right = () => { const w = ctx.settings.get('wheel'); return (w === 'left' || w === 'right' ? w : side || (cfg.driverRight ? 'right' : 'left')) === 'right'; };
     // secret: what came is never shown, only what secret(value) says about it; pollMs: also asked for that often, for what a car may not send by itself
@@ -25,6 +26,7 @@ function read(ctx, changed) {
     const listen = (iface, fields, secret, instance, pollMs, quiet) => {
         const h = {};
         Object.keys(fields).forEach((f) => {
+            if (f === SHOWN) { h[f] = (v) => { try { fields[f](v); } catch (e) { /* not readable */ } changed(); }; return; }
             raw[f] = {};
             h[f] = (v) => {
                 const r = raw[f]; r.t = Date.now();
@@ -34,7 +36,7 @@ function read(ctx, changed) {
             };
         });
         const bad = (e) => log.warn(iface.split('.').pop() + ': ' + e);
-        try { Promise.resolve(ctx.signals.watch(iface, instance || '1', h, log, pollMs ? { pollMs } : undefined)).then((w) => { Object.keys(fields).forEach((f) => { raw[f].w = w; }); if (w && w.error) bad(w.error); }, bad); } catch (e) { bad(e); }
+        try { Promise.resolve(ctx.signals.watch(iface, instance || '1', h, log, pollMs ? { pollMs } : undefined)).then((w) => { Object.keys(fields).forEach((f) => { if (raw[f]) raw[f].w = w; }); if (w && w.error) bad(w.error); }, bad); } catch (e) { bad(e); }
     };
     listen('de.bmw.infotainment.navigation.guiding.Guidance', { currentRoad: (v) => { road = S.road(v); } }, true, 'Main_Instance');
     listen('de.bmw.infotainment.navigation.navigationstatus.NavigationStatus', { currentLocation: (v) => { at = S.address(v); } }, (v) => { const a = S.address(v); return 'received, not shown: town ' + (a.city ? 'yes' : 'no') + ', street ' + (a.street ? 'yes' : 'no'); }, '1', 30000);
@@ -49,9 +51,13 @@ function read(ctx, changed) {
     const none = () => {}, CAM = 'de.bmw.sensors.objects.RecogFrontCameraLightDetection', obj = (i) => S.rangeSeen({ x: ['XPositionObject' + i, 255], y: ['YPositionObject' + i, 255], wide: ['WidthObject' + i, 255], far: ['DistanceObject' + i, 127], kind: ['ClassObject' + i, 15] });
     listen('de.bmw.body.Light', { LampExterior2: none }, S.lightSeen(), '1', 0, true); listen(CAM, { controlHighBeamAssistant: none }, S.rangeSeen({ beam: ['controlHighBeam', 3], cars: ['numberVehicles', 15], why: ['reasonSwitchOffHighBeam', 65535] }), '1', 0, true);
     [1, 2].forEach((i) => listen(CAM, { ['mainBeamAssistantDataObject' + i]: none }, obj(i), '1', 0, true));
+    // power: of the whole drive, and for cars without it the engine's own from its torque; the driving mode
+    listen('de.bmw.infotainment.drivingexcitement.FES', { displaySportPowertrain: (v) => { s.kw = S.power(v); }, statusActualValueTorque2: (v) => { s.torque = S.torque(v); }, statusFESVehicleDynamicSwitchHMI: (v) => { s.dmode = S.driveMode(v); } });
     listen(CDS, { statusEngineSpeed2: (v) => { s.rpm = lin(n(v, 'actualValueRPMEngineCrankshaft'), 0.25, 0, 65535); }, statusEngineTemperature: (v) => { s.oil = lin(n(v, 'temperatureEngineOilDrive'), 1, -48, 255); }, statusBattery2: (v) => { s.v12 = n(v, 'conditionBatteryChargingCondition'); } });
     listen('de.bmw.infrastructure.VehicleInformation', { statusGearboxDrive: (v) => { gearA = (v && STAGE[v.statusActualStageDrive]) ? { gear: STAGE[v.statusActualStageDrive], step: step(v.statusActualGearDrive) } : null; gears(); }, DataPowerTrain2: (v) => { gearB = v ? picked(v.statusGearSelectionDrive) : null; gears(); }, VehicleType: steering });
-    listen('de.bmw.powertrain.Powertrain', { dataDisplayGearboxSecure: (v) => { const p = v && v.dummy2; s.mode = p === 1 || p === 'S_MINUS_PROGRAMM' ? 'S' : p === 2 || p === 'M_MINUS_PROGRAMM' ? 'M' : 'D'; } });
+    // S and M: two signals have it, and not every car sends both. null: this one does not say; then the other counts, and with neither it is D
+    const PROGRAM = { 0: 'D', 1: 'S', 2: 'M', DUNKELSCHALTUNG: 'D', S_MINUS_PROGRAMM: 'S', M_MINUS_PROGRAMM: 'M' }, program = [null, null], mode = (i, x) => { program[i] = PROGRAM[x] || null; s.mode = program.indexOf('M') >= 0 ? 'M' : program.indexOf('S') >= 0 ? 'S' : 'D'; };
+    listen('de.bmw.powertrain.Powertrain', { dataDisplayGearboxSecure: (v) => mode(0, v && v.dummy2) }); listen('de.bmw.infotainment.misc.MDrive', { dataDisplayGearbox: (v) => mode(1, v && v.displayProgramGearbox) });
     listen('de.bmw.infotainment.KombiIF', { statusRangeTankStatus: (v) => { const r = n(v, 'range'); s.range = r === null || r >= 4095 ? null : r / 1.609344; const f = n(v, 'fluidLevelFuelTank'); s.fuel = f === null || f >= 255 ? null : f; },
         statusBordcomputerTravelData: (v) => { const h = n(v, 'rideDurationHours'), m = n(v, 'rideDurationMinutes'), w = n(v, 'wayPassed'); const ok = h !== null && m !== null && h <= 99 && m <= 59;      // (hundreds of hours: that is not this drive)
             s.trip = { min: ok ? h * 60 + m : null, mi: !ok || w === null || w >= 65535 ? null : w / 1.609344 }; }, displayRangeElectricVehicle: (v) => { const r = n(v, 'displayRangeElectricVehicle'); s.erange = r === null || r >= 4093 ? null : r / 1.609344; } });

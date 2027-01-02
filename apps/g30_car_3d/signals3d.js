@@ -64,6 +64,15 @@ function limit(v, proof) {
 /** StatusDisplayXADAndSpeed.statusDisplaySpeed: the speed on the cluster's dial -> km/h or null */
 function dial(v) { const x = v && v.displayedValueSpeed, u = v && v.unitSpeed; return typeof x !== 'number' || !isFinite(x) || x < 0 || x > 330 ? null : u === 0 || u === 'UNIT_KMH' ? x : u === 1 || u === 'UNIT_MPH' ? x * 1.609344 : null; }
 
+/** FES.displaySportPowertrain: engine and motor together, as iDrive's own sport displays have it. Seen on other cars as kW around 2047; anything that cannot be that -> null */
+function power(v) { const x = v && v.displaySportPowerPowertrain; return typeof x === 'number' && isFinite(x) && x >= 1847 && x <= 2447 ? Math.max(0, x - 2047) : null; }
+/** FES.statusActualValueTorque2: the engine's torque in Nm (half a Nm a step, 0 at 2047) */
+function torque(v) { const x = v && v.actualValueTorqueCrankshaft; return typeof x === 'number' && isFinite(x) && x >= 0 && x < 4095 ? x * 0.5 - 1023.5 : null; }
+/** FES.statusFESVehicleDynamicSwitchHMI: the driving mode's name, '' when it is not known */
+const MODES = { 1: 'Sport', 2: 'Sport Plus', 3: 'Sport Individual', 4: 'Comfort', 5: 'Comfort Plus', 6: 'Comfort Individual', 7: 'Eco Pro', 8: 'Eco Pro Plus', 9: 'Eco Pro Individual', 10: 'Adaptive', 15: 'Sport', 16: 'Sport Individual', 17: 'Hybrid', 18: 'Hybrid Eco Pro', 19: 'Hybrid Comfort', 20: 'Electric', 21: 'Electric Individual', 22: 'Battery Control', 23: 'Sport Plus', 28: 'XtraBoost' };
+const MODE_NO = { SPORT_DYNAMIC: 1, SPORT_EXPERT: 2, SPORT_INDIVIDUAL: 3, COMFORT: 4, COMFORT_PLUS: 5, COMFORT_INDIVIDUAL: 6, ECO_PRO_EFFICIENT: 7, ECO_PRO_PLUS: 8, ECO_PRO_INDIVIDUAL: 9, ADAPTIVE: 10, PHEV_SPORT_STANDARD: 15, PHEV_SPORT_INDIVIDUAL: 16, PHEV_HYBRID_STANDARD: 17, PHEV_HYBRID_ECO: 18, PHEV_HYBRID_COMFORT: 19, PHEV_ELECTRIC_STANDARD: 20, PHEV_ELECTRIC_INDIVIDUAL: 21, PHEV_BATTERYCONTROL: 22, PHEV_SPORT_PLUS: 23, BOOST: 28 };
+function driveMode(v) { const name = (x) => MODES[typeof x === 'string' ? MODE_NO[x] : x] || ''; return v && typeof v === 'object' ? name(v.displayModeDrivingExperience) || name(v.actualValueModeDrivingExperience) : ''; }
+
 /** For Debug: what came by during a drive, in short, as the page can only be looked at after it. Each returns a function(value) -> text */
 const LIGHT = ['', 'SCHLECHTWETTER_C1', 'SCHLECHTWETTER_C2', 'STADT_V', 'SAE', 'H_10_LANDSTRASSE_C', 'H_8_AUTOBAHN_E3', 'H_6_AUTOBAHN_E2', 'H_5_AUTOBAHN_E1', 'H_4_AUTOBAHN_E', 'H_10_VARIANTE_1', 'H_10_VARIANTE_2', 'FAILSAFE_LICHTVERTEILUNG', 'STANDBY_BLENDFREIES_FERNLICHT', 'BLENDFREIES_FERNLICHT', 'VOLLES_FERNLICHT_LICHTHUPE', 'FERNLICHT_MODUS_2', 'FERNLICHT_MODUS_3', 'BLENDFREIES_FERNLICHT_DIMMUNG_1', 'BLENDFREIES_FERNLICHT_DIMMUNG_2', 'FERNLICHT_DIMMUNG_1', 'FERNLICHT_DIMMUNG_2', 'MATRIX_FERNLICHT', 'LICHTVERTEILUNG_23', 'LICHTVERTEILUNG_24'];
 const few = (set, x) => { if (x !== undefined && x !== null && set.size < 24) set.add(x); return Array.from(set).sort((a, b) => a - b).join(' '); };
@@ -112,4 +121,4 @@ function summary(s) {
     return { text: 'Waiting for the car', tone: 'dim', sub };
 }
 
-module.exports = { lightSeen, rangeSeen, few, limit, dial, road, address, place, panels, windowOpen, windowKey, WINDOWS: Object.keys(WINDOW), turn, high, head, open, layers, summary, NAMES, PARTS, DOORS };
+module.exports = { power, torque, driveMode, MODES, lightSeen, rangeSeen, few, limit, dial, road, address, place, panels, windowOpen, windowKey, WINDOWS: Object.keys(WINDOW), turn, high, head, open, layers, summary, NAMES, PARTS, DOORS };

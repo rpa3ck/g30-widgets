@@ -2,7 +2,7 @@
   "id": "g30_car_3d",
   "title": "My G30",
   "description": "The car with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts.",
-  "version": "0.2.3",
+  "version": "0.2.5",
   "maxDiskUsage": 104857600,
   "vendor": "custom",
   "loggingId": "OAB9",
@@ -125,6 +125,10 @@
       "displaySpeedLimitAndNoPassingRestriction": "s",
       "displayDriverAssistanceLongitudinal": "s"
     },
+    "de.bmw.infotainment.misc.MDrive": {
+      "_optional": "S and M next to the gear (or from Powertrain)",
+      "dataDisplayGearbox": "s"
+    },
     "de.bmw.sensors.objects.RecogFrontCameraLightDetection": {
       "_optional": "the lights the front camera sees, only on Debug",
       "_broadcasts": [
@@ -170,6 +174,12 @@
     "de.bmw.infotainment.cbs.ConditionBasedServices": {
       "_optional": "only for the page Signals",
       "cBSList": "rs"
+    },
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "_optional": "power and the driving mode",
+      "statusFESVehicleDynamicSwitchHMI": "rs",
+      "displaySportPowertrain": "s",
+      "statusActualValueTorque2": "rs"
     },
     "de.bmw.dass.driverassistanceapplications.KeepDistanceObjectsLegacy": {
       "_optional": "only for the page Signals",

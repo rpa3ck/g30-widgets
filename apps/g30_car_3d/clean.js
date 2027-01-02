@@ -32,6 +32,9 @@
         v.blind = WHEELS.filter((k) => v.parts[k] === null).length;
         v.silent = [v.gear, v.speed, v.rpm, v.charge, v.range, v.outside, v.v12].every((x) => x === null) && v.blind === 4;
         v.driving = v.gear !== null ? v.gear !== 'P' : v.speed !== null && v.speed > 3;      // without a gear ui.js keeps this up through short stops
+        // horsepower: of the whole drive; else the engine's alone, from torque and speed (hpOf: 'all' | 'engine')
+        const kw = n('kw', 0, 400), nm = n('torque', -1024, 1024), own = nm !== null && v.rpm !== null ? Math.max(0, nm * v.rpm / 9549) : null; v.hpOf = kw !== null ? 'all' : own !== null ? 'engine' : ''; v.hp = kw !== null ? kw * 1.34102 : own !== null && own <= 400 ? own * 1.34102 : null;
+        v.dmode = text(get(s, 'dmode'), 24); v.top = v.kmh !== null && v.limit && v.limit.sure ? v.kmh - v.limit.n * (v.limit.mph ? 1.609344 : 1) : null;      // top: km/h above the limit
         v.back = v.gear === 'R';
         v.engine = v.rpm !== null && v.rpm > 400; v.cold = v.engine && v.oil !== null && v.oil < 70;
         v.low = WHEELS.filter((k) => v.tyres[k] !== null && v.want[k] !== null && v.tyres[k] < v.want[k] - 4);
