@@ -2,7 +2,7 @@
   "id": "g30_car_3d",
   "title": "My G30",
   "description": "The car with its doors, windows, lights, charge, gear and tyres. Reads only what the car broadcasts.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "maxDiskUsage": 104857600,
   "vendor": "custom",
   "loggingId": "OAB9",

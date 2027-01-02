@@ -138,9 +138,10 @@ mgu.run({
         }
         /** lamps that are not as in the pictures (by night these have the low beam and tail lamps on) */
         function lamps(W, t) {
-            const L = v.lamps || {}, k = L.high ? 1 : L.head ? 0.5 : 0, n = v.night, blink = Math.floor(t / 400) % 2 === 0, a = [], lid = [];
-            if (W[0] === 'F') { ['l', 'r'].forEach((s) => { const key = (blink && (L.turn === (s === 'l' ? 'left' : 'right') || L.turn === 'both') ? 'a' : '') + 'w' + k; if (key !== (n ? 'w0.5' : 'w0')) a.push(W + '_lamp_' + s + '_' + key); }); return { a, lid }; }      // (from the front no tail lamps, from behind no headlights)
-            const tail = 'b' + (L.brake === true ? 1 : 0) + 't' + (k > 0 ? 1 : 0); if (tail !== (n ? 'b0t1' : 'b0t0')) { a.push(W + '_tail_' + tail); if (!now_.boot) lid.push(W + '_lid_' + tail); } return { a, lid };
+            const L = v.lamps || {}, k = L.high ? 1 : L.head ? 0.5 : 0, n = v.night, blink = Math.floor(t / 400) % 2 === 0, a = [], lid = [], on = (s) => blink && (L.turn === (s === 'l' ? 'left' : 'right') || L.turn === 'both');
+            if (W[0] === 'F') { ['l', 'r'].forEach((s) => { const key = (on(s) ? 'a' : '') + 'w' + k; if (key !== (n ? 'w0.5' : 'w0')) a.push(W + '_lamp_' + s + '_' + key); }); return { a, lid }; }      // (from the front no tail lamps, from behind no headlights)
+            const tail = 'b' + (L.brake === true ? 1 : 0) + 't' + (k > 0 ? 1 : 0); if (tail !== (n ? 'b0t1' : 'b0t0')) { a.push(W + '_tail_' + tail); if (!now_.boot) lid.push(W + '_lid_' + tail); }
+            ['l', 'r'].forEach((s) => { if (on(s)) { a.push(W + '_rind_' + s); if (!now_.boot) lid.push(W + '_rindlid_' + s); } }); return { a, lid };      // (the boot lid carries half of each lamp)
         }
         /** puts the list of pictures together; true when it is another one than before */
         function picture(t) {
@@ -228,8 +229,10 @@ mgu.run({
         const speedKey = () => (v.driving ? [v.kmh, v.limit && [v.limit.n, v.limit.mph, v.limit.sure].join(), v.shown].join('|') : '');
         /** driving: the speed, large; the limit as its sign, paler when the car is not sure of it; the gear */
         function speed(C) {
-            if (!v.driving) return; const X = 120, w = v.kmh === null ? 0 : text(String(v.kmh), X, 545, 168, C.ink, { font: 'light' }); if (w) text('km/h', X + w + 12, 545, 28, C.soft);
-            if (v.limit) { const x = X + w + 52, y = 462, s = String(v.limit.n), a = v.limit.sure ? 1 : 0.45; sr.arc(x, y, 0, 38, 0, 360, mix('#ffffff', a)); sr.arc(x, y, 29, 37, 0, 360, mix('#d3202c', a)); text(s, x, y + (s.length > 2 ? 10 : 12), s.length > 2 ? 28 : 34, mix('#14212e', v.limit.sure ? 1 : 0.7), { align: 'center', font: 'bold' }); if (v.limit.mph) text('mph', x + 46, y + 9, 22, C.soft); }
+            if (!v.driving) return; // every digit as wide as the widest: what stands beside them only moves when there is a digit more or less
+            const X = 120, cell = Math.max(...'0123456789'.split('').map((d) => sr.textWidth(d, 168, { font: 'light', literal: true }))), s = v.kmh === null ? '' : String(Math.min(999, v.kmh)), w = cell * s.length;
+            s.split('').forEach((d, i) => text(d, X + (i + 0.5) * cell, 545, 168, C.ink, { font: 'light', align: 'center' })); if (s) text('km/h', X + w + 12, 545, 28, C.soft);
+            if (v.limit) { const x = X + w + 52, y = 462, q = String(v.limit.n), a = v.limit.sure ? 1 : 0.45; sr.arc(x, y, 0, 38, 0, 360, mix('#ffffff', a)); sr.arc(x, y, 29, 37, 0, 360, mix('#d3202c', a)); text(q, x, y + (q.length > 2 ? 10 : 12), q.length > 2 ? 28 : 34, mix('#14212e', v.limit.sure ? 1 : 0.7), { align: 'center', font: 'bold' }); if (v.limit.mph) text('mph', x + 46, y + 9, 22, C.soft); }
             if (!v.shown) return; const m = v.shown[0], sport = m === 'S' || m === 'M', o = { font: sport ? 'bold' : 'label' }, n = v.shown.slice(1), W = sr.textWidth(m, 54, { font: o.font, literal: true }) + (n ? 4 + sr.textWidth(n, 54, { font: 'label', literal: true }) : 0); let x = 640 - W; const at = x; x += text(m, x, 545, 54, C.ink, o); if (n) text(n, x + 4, 545, 54, C.ink);
             const bar = (c, i) => { const b = at - 26 - i * 13; sr.quad([[b + 11, 502], [b + 19, 502], [b + 8, 543], [b, 543]], c); }; if (m === 'S') bar(C.m[2], 0); if (m === 'M') C.m.slice().reverse().forEach(bar);
         }
